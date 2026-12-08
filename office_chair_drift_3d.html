@@ -1,0 +1,2689 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>辦公室轉椅競速 Office Chair Drift 3D</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&family=Rubik:ital,wght@0,700;0,900;1,900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #18181b;
+            overflow: hidden;
+            font-family: 'Rubik', 'Noto Sans TC', sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #game-shell {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            background: #27272a;
+            overflow: hidden;
+            touch-action: none;
+        }
+        @media (min-width: 640px) {
+            #game-shell {
+                width: min(100vw, 56.25vh);
+                height: min(100vh, 177.78vw);
+                max-width: 480px;
+                max-height: 854px;
+                border-radius: 28px;
+                box-shadow: 0 25px 60px -12px rgba(0, 0, 0, 0.75), 0 0 0 4px #3f3f46;
+            }
+        }
+        #canvas-container {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        @keyframes pulseHand {
+            0%, 100% { transform: translateX(-18px) rotate(-10deg) scale(1); }
+            50% { transform: translateX(18px) rotate(10deg) scale(1.06); }
+        }
+        .animate-hand {
+            animation: pulseHand 1.4s ease-in-out infinite;
+        }
+        @keyframes floatToast {
+            0% { opacity: 0; transform: translateY(10px) scale(0.85); }
+            20% { opacity: 1; transform: translateY(0) scale(1.05); }
+            80% { opacity: 1; transform: translateY(-6px) scale(1); }
+            100% { opacity: 0; transform: translateY(-16px) scale(0.95); }
+        }
+        .toast-pop {
+            animation: floatToast 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+        .toy-btn {
+            transition: transform 0.08s ease, box-shadow 0.08s ease;
+        }
+        .toy-btn:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 #0f172a !important;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-shell">
+    <!-- 3D 渲染畫布 -->
+    <div id="canvas-container"></div>
+
+    <!-- 速度線特效疊層 -->
+    <div id="speed-lines" class="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-200"
+         style="background: radial-gradient(circle at center, transparent 52%, rgba(255,255,255,0.22) 100%);"></div>
+
+    <!-- 遊戲中頂部 HUD -->
+    <div id="hud" class="pointer-events-none absolute top-0 inset-x-0 p-4 flex items-start justify-between z-10 hidden">
+        <!-- 剩餘時間 -->
+        <div class="bg-white/95 border-2 border-slate-900 rounded-2xl px-3.5 py-2 shadow-[0_4px_0_#0f172a] flex flex-col items-center min-w-[84px]">
+            <span class="text-[10px] font-black tracking-wider text-slate-400 uppercase">TIME</span>
+            <div class="flex items-baseline gap-0.5">
+                <span id="hud-time" class="text-2xl font-black text-slate-900 tabular-nums">22.0</span>
+                <span class="text-xs font-bold text-slate-500">s</span>
+            </div>
+        </div>
+
+        <!-- 中央關卡標籤 + 靈敏度快速調整 + 甩尾蓄力條 -->
+        <div class="flex flex-col items-center gap-1.5">
+            <div class="flex items-center gap-1.5 pointer-events-auto">
+                <div id="hud-stage-pill" class="bg-slate-900/90 text-white border-2 border-white/20 rounded-full px-3 py-0.5 text-[11px] font-black tracking-wide shadow">
+                    STG 1｜業務部走廊
+                </div>
+                <button id="hud-sens-btn" title="調整靈敏度" class="bg-white/95 hover:bg-amber-200 text-slate-900 border-2 border-slate-900 rounded-full w-7 h-7 flex items-center justify-center text-xs font-black shadow-[0_2px_0_#0f172a] cursor-pointer">
+                    ⚙️
+                </button>
+            </div>
+            <!-- 遊戲中快速靈敏度彈出條 -->
+            <div id="hud-sens-popover" class="hidden pointer-events-auto bg-white/95 border-2 border-slate-900 rounded-2xl px-3 py-2 shadow-[0_4px_0_#0f172a] flex items-center gap-2">
+                <span class="text-[10px] font-black text-slate-700 whitespace-nowrap">靈敏度</span>
+                <input id="hud-sens-slider" type="range" min="0.6" max="1.8" step="0.05" value="1.30" class="w-24 accent-rose-500 cursor-pointer">
+                <span id="hud-sens-val" class="text-[11px] font-black text-rose-500 w-9 text-right tabular-nums">1.30x</span>
+            </div>
+            <!-- 甩尾狀態與渦輪蓄力指示 -->
+            <div id="drift-badge" class="opacity-0 scale-90 transition-all duration-150 bg-amber-400 border-2 border-slate-900 rounded-full px-3 py-1 shadow-[0_3px_0_#0f172a] flex flex-col items-center">
+                <span id="drift-badge-text" class="text-[11px] font-black text-slate-900 tracking-wide">🔥 DRIFT!</span>
+                <div class="w-16 h-1.5 bg-slate-900/20 rounded-full overflow-hidden mt-0.5">
+                    <div id="drift-charge-bar" class="h-full bg-sky-500 w-0 transition-all duration-75"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 目前時速 -->
+        <div class="bg-white/95 border-2 border-slate-900 rounded-2xl px-3.5 py-2 shadow-[0_4px_0_#0f172a] flex flex-col items-center min-w-[84px]">
+            <span class="text-[10px] font-black tracking-wider text-slate-400 uppercase">SPEED</span>
+            <div class="flex items-baseline gap-0.5">
+                <span id="hud-speed" class="text-2xl font-black text-rose-500 tabular-nums">0</span>
+                <span class="text-[10px] font-bold text-slate-500">km/h</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 動態提示 Toast 容器 -->
+    <div id="toast-container" class="absolute inset-x-0 top-24 z-20 flex flex-col items-center pointer-events-none"></div>
+
+    <!-- 拐角盲區預判指示器 (Apex Corner Radar) -->
+    <div id="corner-radar" class="absolute top-32 inset-x-5 z-20 pointer-events-none flex items-center justify-between opacity-0 transition-opacity duration-150">
+        <div id="radar-left" class="opacity-0 scale-90 transition-all duration-150 bg-amber-400/95 border-2 border-slate-900 rounded-2xl px-3 py-1.5 shadow-[0_4px_0_#0f172a] flex items-center gap-1.5">
+            <span class="text-lg font-black text-slate-900">⬅️</span>
+            <span class="text-xs font-black text-slate-900 tracking-tight">急左彎</span>
+        </div>
+        <div id="radar-right" class="opacity-0 scale-90 transition-all duration-150 bg-amber-400/95 border-2 border-slate-900 rounded-2xl px-3 py-1.5 shadow-[0_4px_0_#0f172a] flex items-center gap-1.5 ml-auto">
+            <span class="text-xs font-black text-slate-900 tracking-tight">急右彎</span>
+            <span class="text-lg font-black text-slate-900">➡️</span>
+        </div>
+    </div>
+
+    <!-- 動態原點虛擬搖桿視覺指引 -->
+    <div id="virtual-joystick" class="pointer-events-none absolute inset-0 z-10 hidden">
+        <div id="vj-base" class="absolute w-24 h-24 -ml-12 -mt-12 rounded-full border-2 border-white/60 bg-slate-900/25 backdrop-blur-[1px] flex items-center justify-center">
+            <div class="w-1.5 h-1.5 rounded-full bg-white/70"></div>
+        </div>
+        <div id="vj-knob" class="absolute w-11 h-11 -ml-[22px] -mt-[22px] rounded-full bg-rose-500/90 border-2 border-white shadow-lg flex items-center justify-center text-white text-xs font-black">
+            🔥
+        </div>
+    </div>
+
+    <!-- 開始畫面 Overlay -->
+    <div id="start-overlay" class="absolute inset-0 z-30 bg-slate-900/50 backdrop-blur-[2px] flex flex-col items-center justify-between p-4 sm:p-5 text-center">
+        <div class="mt-2 w-full">
+            <div class="inline-block bg-rose-500 text-white text-xs font-black px-3 py-1 rounded-full border-2 border-slate-900 shadow-[0_3px_0_#0f172a] mb-1">
+                EXTINGUISHER DRIFT!
+            </div>
+            <h1 class="text-4xl sm:text-[40px] font-black text-white leading-tight tracking-tight drop-shadow-[0_4px_0_#0f172a]"
+                style="-webkit-text-stroke: 2px #0f172a;">
+                辦公室轉椅競速
+            </h1>
+            <p class="text-amber-300 font-black text-xs tracking-widest mt-0.5 drop-shadow">
+                OFFICE CHAIR DRIFT 3D
+            </p>
+        </div>
+
+        <!-- 關卡選擇與靈敏度卡片 -->
+        <div class="w-full max-w-[335px] bg-white/95 border-4 border-slate-900 rounded-3xl p-3.5 shadow-[0_8px_0_#0f172a]">
+            <div class="text-[11px] font-black text-slate-400 uppercase tracking-wider mb-1.5">SELECT STAGE 選擇關卡 (1 ~ 20)</div>
+            <div id="stage-selector" class="grid grid-cols-5 gap-1.5 mb-2 max-h-[104px] overflow-y-auto pr-0.5">
+                <!-- 由 JS 動態產生 1~20 關按鈕 -->
+            </div>
+            <div id="selected-stage-desc" class="bg-slate-100 rounded-xl px-3 py-1.5 border-2 border-slate-200">
+                <div id="stage-title-preview" class="text-sm font-black text-slate-900">STG 1｜業務部標準走廊</div>
+                <div id="stage-sub-preview" class="text-[11px] font-bold text-slate-500 mt-0.5">經典 L 型接 S 型入門賽道 · 限時 22s</div>
+            </div>
+
+            <!-- 轉向靈敏度即時調整器 -->
+            <div class="mt-2 bg-amber-50 rounded-xl px-3 py-1.5 border-2 border-amber-200">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-[11px] font-black text-slate-800">🎛️ 轉向靈敏度 SENSITIVITY</span>
+                    <span id="start-sens-val" class="text-xs font-black text-rose-600 bg-white px-2 py-0.5 rounded-full border border-slate-300 tabular-nums">1.30x</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-[10px] font-bold text-slate-400">穩重</span>
+                    <input id="start-sens-slider" type="range" min="0.6" max="1.8" step="0.05" value="1.30" class="flex-1 accent-rose-500 cursor-pointer">
+                    <span class="text-[10px] font-bold text-slate-400">超靈敏</span>
+                </div>
+            </div>
+
+            <!-- 操作教學圖示 -->
+            <div class="mt-2 pt-2 border-t-2 border-dashed border-slate-200 flex items-center justify-around">
+                <div class="flex flex-col items-center">
+                    <div class="w-9 h-9 rounded-xl bg-rose-100 border-2 border-slate-900 flex items-center justify-center text-base shadow-[0_2px_0_#0f172a]">
+                        🧯
+                    </div>
+                    <span class="text-[10px] font-black text-slate-800 mt-1">按住噴射</span>
+                </div>
+                <div class="flex flex-col items-center">
+                    <div class="w-9 h-9 rounded-xl bg-amber-100 border-2 border-slate-900 flex items-center justify-center text-base shadow-[0_2px_0_#0f172a]">
+                        <span class="animate-hand inline-block">👆</span>
+                    </div>
+                    <span class="text-[10px] font-black text-slate-800 mt-1">左右甩尾</span>
+                </div>
+                <div class="flex flex-col items-center">
+                    <div class="w-9 h-9 rounded-xl bg-sky-100 border-2 border-slate-900 flex items-center justify-center text-base shadow-[0_2px_0_#0f172a]">
+                        ⚡
+                    </div>
+                    <span class="text-[10px] font-black text-slate-800 mt-1">放開渦輪</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 開始按鈕 -->
+        <button id="start-btn" class="toy-btn mb-2 w-full max-w-[300px] bg-emerald-400 hover:bg-emerald-300 text-slate-900 font-black text-xl py-3.5 rounded-2xl border-4 border-slate-900 shadow-[0_6px_0_#0f172a] cursor-pointer">
+            點擊開跑 START!
+        </button>
+    </div>
+
+    <!-- 結算畫面 Overlay -->
+    <div id="result-overlay" class="absolute inset-0 z-30 bg-slate-900/65 backdrop-blur-xs hidden flex-col items-center justify-center p-6 text-center">
+        <div class="w-full max-w-[320px] bg-white border-4 border-slate-900 rounded-3xl p-6 shadow-[0_10px_0_#0f172a]">
+            <div id="result-emoji" class="text-5xl mb-2">🏆</div>
+            <h2 id="result-title" class="text-3xl font-black text-slate-900 tracking-tight">準時打卡成功！</h2>
+            <p id="result-subtitle" class="text-sm font-bold text-slate-500 mt-1">差一點就要遲到了</p>
+
+            <div class="my-4 bg-slate-100 border-2 border-slate-900 rounded-2xl p-3.5 flex justify-around">
+                <div>
+                    <div class="text-[10px] font-black text-slate-400 uppercase">通關耗時</div>
+                    <div id="result-time" class="text-2xl font-black text-slate-900">15.42s</div>
+                </div>
+                <div class="w-[2px] bg-slate-300"></div>
+                <div>
+                    <div class="text-[10px] font-black text-slate-400 uppercase">最高時速</div>
+                    <div id="result-maxspeed" class="text-2xl font-black text-rose-500">84 km/h</div>
+                </div>
+            </div>
+
+            <div class="flex flex-col gap-2.5">
+                <button id="next-stage-btn" class="toy-btn hidden w-full bg-emerald-400 hover:bg-emerald-300 text-slate-900 font-black text-lg py-3.5 rounded-2xl border-4 border-slate-900 shadow-[0_5px_0_#0f172a] cursor-pointer">
+                    下一關 NEXT STAGE ➔
+                </button>
+                <button id="retry-btn" class="toy-btn w-full bg-amber-400 hover:bg-amber-300 text-slate-900 font-black text-lg py-3.5 rounded-2xl border-4 border-slate-900 shadow-[0_5px_0_#0f172a] cursor-pointer">
+                    再玩一次 RETRY
+                </button>
+                <button id="back-menu-btn" class="w-full bg-slate-200 hover:bg-slate-300 text-slate-700 font-black text-xs py-2.5 rounded-xl border-2 border-slate-900 cursor-pointer">
+                    切換其他關卡
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script type="module">
+import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
+
+/**
+ * ============================================================================
+ * 1. 核心遊戲與物理手感參數設定 (可在此自由調整飄移摩擦力與滅火器推力)
+ * ============================================================================
+ */
+const GAME_CONFIG = {
+    // 滅火器推力 (加速度 m/s^2) — 數值越大加速越猛爆
+    THRUST_POWER: 41.0,
+    // 最高巡航極速 (m/s)
+    MAX_SPEED: 25.0,
+    // 加速箭頭地貼瞬間推力倍率
+    BOOST_PAD_MULTIPLIER: 1.48,
+    // 紅色延長線減速帶速度保留倍率
+    SPEED_BUMP_MULTIPLIER: 0.62,
+
+    // 飄移摩擦力 / 側向抓地力 — 數值越小滾輪越滑、甩尾弧度越大；數值越大越貼地
+    LATERAL_GRIP: 3.45,
+
+    // 動態原點虛擬搖桿參數 (像素)
+    JOYSTICK_MAX_RADIUS: 56,      // 滿舵拖曳半徑 (隨靈敏度自動縮放)
+    JOYSTICK_DEADZONE: 6,         // 抗微顫死區
+    JOYSTICK_RECENTER_SPEED: 2.2, // 手指停止水平滑動時，基準原點緩慢向手指靠攏
+
+    // 轉向靈敏度、速度敏感衰減與漂移自動回正輔助
+    MAX_STEER_RATE: 3.95,         // 基礎轉向角速度 (會乘上網頁滑桿的 STEER_SENSITIVITY)
+    STEER_SENSITIVITY: 1.30,      // 預設靈敏度倍率 (0.60x ~ 1.80x 可於介面即時調整)
+    HIGH_SPEED_STEER_DAMP: 0.82,  // 高速時保留 82% 轉向靈敏度，避免高速轉不動
+    AUTO_ALIGN_STRENGTH: 2.1,     // 鬆開左右拖曳時，車頭自動對齊滑行方向的回正力道
+    COUNTER_STEER_BOOST: 1.42,    // 反打方向盤時的角速度加成，防止過度甩尾打轉
+    WALL_SLIDE_ASSIST: 0.92,      // 擦撞牆壁時保留 92% 切線滑行速度，減少黏牆失速感
+
+    // 甩尾蓄力與放開渦輪爆發
+    DRIFT_CHARGE_TIME: 0.80,      // 側滑累積滿 0.80 秒後可觸發渦輪
+    DRIFT_BOOST_IMPULSE: 10.5,    // 觸發渦輪時的瞬間前衝速度增量
+
+    // 碰撞判定閾值
+    CRASH_SPEED_THRESHOLD: 16.5,  // 正面高速撞牆觸發翻車的速度門檻 (m/s)
+    PLAYER_RADIUS: 0.72           // 轉椅碰撞半徑
+};
+
+/**
+ * ============================================================================
+ * 2. 十大關卡定義 (1~5 關修復優化 + 新增 6~10 關全新賽道)
+ * ============================================================================
+ */
+const STAGES = [
+    {
+        id: 1,
+        shortName: 'STG 1｜業務部走廊',
+        title: 'STG 1｜業務部標準走廊',
+        desc: '經典 L 型接 S 型入門賽道 · 限時 22s',
+        timeLimit: 22.0,
+        build: buildStage1
+    },
+    {
+        id: 2,
+        shortName: 'STG 2｜連續髮夾彎',
+        title: 'STG 2｜茶水間連續髮夾彎',
+        desc: '雙重 180° U 型折返大甩尾 · 限時 26s',
+        timeLimit: 26.0,
+        build: buildStage2
+    },
+    {
+        id: 3,
+        shortName: 'STG 3｜雙迴廊折返',
+        title: 'STG 3｜研發部雙迴廊折返道',
+        desc: '左右大跨距對稱折返彎道 · 限時 28s',
+        timeLimit: 28.0,
+        build: buildStage3
+    },
+    {
+        id: 4,
+        shortName: 'STG 4｜極限螺旋迴廊',
+        title: 'STG 4｜財務部極限螺旋迴廊',
+        desc: '由外而內順時針收窄連續彎 · 限時 30s',
+        timeLimit: 30.0,
+        build: buildStage4
+    },
+    {
+        id: 5,
+        shortName: 'STG 5｜天台極速蛇行',
+        title: 'STG 5｜頂樓天台極速蛇行道',
+        desc: '連續加速帶與高難度 Z 字快彎 · 限時 28s',
+        timeLimit: 28.0,
+        build: buildStage5
+    },
+    {
+        id: 6,
+        shortName: 'STG 6｜會議室雙環道',
+        title: 'STG 6｜大型會議室雙環繞行道',
+        desc: '左右雙環交錯大弧度飄移 · 限時 29s',
+        timeLimit: 29.0,
+        build: buildStage6
+    },
+    {
+        id: 7,
+        shortName: 'STG 7｜人事階梯閃電',
+        title: 'STG 7｜人事部階梯閃電快切道',
+        desc: '連續五段階梯直角閃電切彎 · 限時 27s',
+        timeLimit: 27.0,
+        build: buildStage7
+    },
+    {
+        id: 8,
+        shortName: 'STG 8｜機房超長直道',
+        title: 'STG 8｜資訊機房極速長直道',
+        desc: '超長加速帶衝刺與高速切線 · 限時 26s',
+        timeLimit: 26.0,
+        build: buildStage8
+    },
+    {
+        id: 9,
+        shortName: 'STG 9｜總務三連髮夾',
+        title: 'STG 9｜總務部三連發 U 型折返',
+        desc: '三座連續 180° 急彎極限甩尾 · 限時 32s',
+        timeLimit: 32.0,
+        build: buildStage9
+    },
+    {
+        id: 10,
+        shortName: 'STG 10｜董事長室決戰',
+        title: 'STG 10｜董事長室豪華迴廊',
+        desc: '無交叉大迂迴與連續急彎 · 限時 34s',
+        timeLimit: 34.0,
+        build: buildStage10
+    },
+    {
+        id: 11,
+        shortName: 'STG 11｜二樓空中走廊',
+        title: 'STG 11｜二樓空中高架走廊',
+        desc: '首度挑戰長上坡衝上二樓 · 限時 28s',
+        timeLimit: 28.0,
+        build: buildStage11
+    },
+    {
+        id: 12,
+        shortName: 'STG 12｜立體天橋交錯',
+        title: 'STG 12｜跨樓層立體天橋賽道',
+        desc: '升上二樓從一樓賽道正上方跨越 · 限時 30s',
+        timeLimit: 30.0,
+        build: buildStage12
+    },
+    {
+        id: 13,
+        shortName: 'STG 13｜波浪起伏坡道',
+        title: 'STG 13｜雲霄飛車波浪起伏道',
+        desc: '連續上坡直達三樓再極速俯衝 · 限時 32s',
+        timeLimit: 32.0,
+        build: buildStage13
+    },
+    {
+        id: 14,
+        shortName: 'STG 14｜立體螺旋高塔',
+        title: 'STG 14｜總部立體螺旋高架塔',
+        desc: '盤旋爬升至三樓高空的連續甩尾 · 限時 35s',
+        timeLimit: 35.0,
+        build: buildStage14
+    },
+    {
+        id: 15,
+        shortName: 'STG 15｜總裁空中殿堂',
+        title: 'STG 15｜總裁空中殿堂最終戰',
+        desc: '三層樓立體交錯與極限俯衝終局 · 限時 38s',
+        timeLimit: 38.0,
+        build: buildStage15
+    },
+    {
+        id: 16,
+        shortName: 'STG 16｜雙塔天橋迴旋',
+        title: 'STG 16｜東西雙塔空中天橋迴旋',
+        desc: '跨越雙棟辦公大樓的高架大迴旋 · 限時 34s',
+        timeLimit: 34.0,
+        build: buildStage16
+    },
+    {
+        id: 17,
+        shortName: 'STG 17｜營業立體迷宮',
+        title: 'STG 17｜營業部上下層立體迷宮',
+        desc: '一二樓立體交錯與連續急彎考驗 · 限時 35s',
+        timeLimit: 35.0,
+        build: buildStage17
+    },
+    {
+        id: 18,
+        shortName: 'STG 18｜極速俯衝峽谷',
+        title: 'STG 18｜高空長坡極速俯衝峽谷',
+        desc: '俯衝下坡爆發極速接連續 S 彎 · 限時 33s',
+        timeLimit: 33.0,
+        build: buildStage18
+    },
+    {
+        id: 19,
+        shortName: 'STG 19｜研發空中螺旋',
+        title: 'STG 19｜研發中心雙層空中螺旋塔',
+        desc: '盤旋登頂 +7.5m 後高速俯衝滑降 · 限時 38s',
+        timeLimit: 38.0,
+        build: buildStage19
+    },
+    {
+        id: 20,
+        shortName: 'STG 20｜總裁終極殿堂',
+        title: 'STG 20｜集團總裁終極大滿貫',
+        desc: '三層樓立體橋與三連髮夾最終試煉 · 限時 42s',
+        timeLimit: 42.0,
+        build: buildStage20
+    }
+];
+
+/**
+ * ============================================================================
+ * 3. 原生 Web Audio API 程序化音效合成器
+ * ============================================================================
+ */
+class SoundEngine {
+    constructor() {
+        this.ctx = null;
+        this.noiseNode = null;
+        this.noiseGain = null;
+        this.noiseFilter = null;
+        this.isSpraying = false;
+    }
+
+    init() {
+        if (this.ctx) {
+            if (this.ctx.state === 'suspended') this.ctx.resume();
+            return;
+        }
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        this.ctx = new AudioCtx();
+
+        const bufferSize = this.ctx.sampleRate * 2;
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+            data[i] = Math.random() * 2 - 1;
+        }
+
+        this.noiseNode = this.ctx.createBufferSource();
+        this.noiseNode.buffer = buffer;
+        this.noiseNode.loop = true;
+
+        this.noiseFilter = this.ctx.createBiquadFilter();
+        this.noiseFilter.type = 'bandpass';
+        this.noiseFilter.frequency.value = 2600;
+        this.noiseFilter.Q.value = 1.4;
+
+        this.noiseGain = this.ctx.createGain();
+        this.noiseGain.gain.value = 0.0;
+
+        this.noiseNode.connect(this.noiseFilter);
+        this.noiseFilter.connect(this.noiseGain);
+        this.noiseGain.connect(this.ctx.destination);
+        this.noiseNode.start();
+    }
+
+    setSpray(active, intensity = 1.0) {
+        if (!this.ctx || !this.noiseGain) return;
+        const now = this.ctx.currentTime;
+        if (active) {
+            if (!this.isSpraying) {
+                this.isSpraying = true;
+                this.noiseGain.gain.setTargetAtTime(0.16 * intensity, now, 0.03);
+            }
+            this.noiseFilter.frequency.setTargetAtTime(2200 + intensity * 1400, now, 0.05);
+        } else if (this.isSpraying) {
+            this.isSpraying = false;
+            this.noiseGain.gain.setTargetAtTime(0.0, now, 0.04);
+        }
+    }
+
+    playCrash(heavy = false) {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = heavy ? 'sawtooth' : 'sine';
+        osc.frequency.setValueAtTime(heavy ? 130 : 170, now);
+        osc.frequency.exponentialRampToValueAtTime(34, now + (heavy ? 0.42 : 0.18));
+
+        gain.gain.setValueAtTime(heavy ? 0.35 : 0.2, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.45 : 0.2));
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + (heavy ? 0.46 : 0.22));
+    }
+
+    playBoost() {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(320, now);
+        osc.frequency.exponentialRampToValueAtTime(780, now + 0.22);
+
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.25);
+    }
+
+    playWin() {
+        if (!this.ctx) return;
+        const notes = [523.25, 659.25, 783.99, 1046.5];
+        notes.forEach((freq, idx) => {
+            const now = this.ctx.currentTime + idx * 0.09;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now);
+            gain.gain.setValueAtTime(0.2, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.3);
+        });
+    }
+}
+
+const sound = new SoundEngine();
+
+/**
+ * ============================================================================
+ * 4. DOM 介面綁定與靈敏度滑桿控制
+ * ============================================================================
+ */
+const shell = document.getElementById('game-shell');
+const container = document.getElementById('canvas-container');
+const hudEl = document.getElementById('hud');
+const hudTimeEl = document.getElementById('hud-time');
+const hudSpeedEl = document.getElementById('hud-speed');
+const hudStagePill = document.getElementById('hud-stage-pill');
+const driftBadge = document.getElementById('drift-badge');
+const driftBadgeText = document.getElementById('drift-badge-text');
+const driftChargeBar = document.getElementById('drift-charge-bar');
+const speedLinesEl = document.getElementById('speed-lines');
+const toastContainer = document.getElementById('toast-container');
+
+const cornerRadarEl = document.getElementById('corner-radar');
+const radarLeftEl = document.getElementById('radar-left');
+const radarRightEl = document.getElementById('radar-right');
+
+const vjEl = document.getElementById('virtual-joystick');
+const vjBase = document.getElementById('vj-base');
+const vjKnob = document.getElementById('vj-knob');
+
+const startSensSlider = document.getElementById('start-sens-slider');
+const startSensVal = document.getElementById('start-sens-val');
+const hudSensBtn = document.getElementById('hud-sens-btn');
+const hudSensPopover = document.getElementById('hud-sens-popover');
+const hudSensSlider = document.getElementById('hud-sens-slider');
+const hudSensVal = document.getElementById('hud-sens-val');
+
+const startOverlay = document.getElementById('start-overlay');
+const stageSelectorEl = document.getElementById('stage-selector');
+const stageTitlePreview = document.getElementById('stage-title-preview');
+const stageSubPreview = document.getElementById('stage-sub-preview');
+const startBtn = document.getElementById('start-btn');
+
+const resultOverlay = document.getElementById('result-overlay');
+const resultEmoji = document.getElementById('result-emoji');
+const resultTitle = document.getElementById('result-title');
+const resultSubtitle = document.getElementById('result-subtitle');
+const resultTime = document.getElementById('result-time');
+const resultMaxSpeed = document.getElementById('result-maxspeed');
+const nextStageBtn = document.getElementById('next-stage-btn');
+const retryBtn = document.getElementById('retry-btn');
+const backMenuBtn = document.getElementById('back-menu-btn');
+
+function setSteerSensitivity(val) {
+    const clamped = THREE.MathUtils.clamp(parseFloat(val) || 1.30, 0.6, 1.8);
+    GAME_CONFIG.STEER_SENSITIVITY = clamped;
+    const label = `${clamped.toFixed(2)}x`;
+    if (startSensSlider) startSensSlider.value = clamped;
+    if (startSensVal) startSensVal.textContent = label;
+    if (hudSensSlider) hudSensSlider.value = clamped;
+    if (hudSensVal) hudSensVal.textContent = label;
+    try { localStorage.setItem('office_chair_steer_sens', String(clamped)); } catch (_) {}
+}
+
+try {
+    const savedSens = localStorage.getItem('office_chair_steer_sens');
+    if (savedSens) setSteerSensitivity(savedSens);
+} catch (_) {}
+
+startSensSlider.addEventListener('input', (e) => setSteerSensitivity(e.target.value));
+hudSensSlider.addEventListener('input', (e) => setSteerSensitivity(e.target.value));
+hudSensBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hudSensPopover.classList.toggle('hidden');
+});
+
+function showToast(text, colorClass = 'bg-amber-400 text-slate-900') {
+    const el = document.createElement('div');
+    el.className = `toast-pop ${colorClass} border-2 border-slate-900 rounded-full px-4 py-1 text-xs font-black shadow-[0_4px_0_#0f172a] mb-1`;
+    el.textContent = text;
+    toastContainer.appendChild(el);
+    setTimeout(() => el.remove(), 900);
+}
+
+function triggerHaptic(ms = 15) {
+    if (navigator.vibrate) {
+        try { navigator.vibrate(ms); } catch (_) {}
+    }
+}
+
+/**
+ * ============================================================================
+ * 5. Three.js 場景、光影與原本清新辦公室隔間玩具畫風材質
+ * ============================================================================
+ */
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xe2e8f0);
+scene.fog = new THREE.Fog(0xe2e8f0, 48, 125);
+
+const camera = new THREE.PerspectiveCamera(56, shell.clientWidth / shell.clientHeight, 0.1, 180);
+
+// 直接建立標準 Three.js 3D WebGL 渲染器，確保完整顯示 3D 轉椅模型與立體辦公室場景
+const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    alpha: false,
+    powerPreference: 'high-performance'
+});
+renderer.setSize(shell.clientWidth, shell.clientHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+container.appendChild(renderer.domElement);
+
+const hemiLight = new THREE.HemisphereLight(0xffffff, 0x94a3b8, 1.05);
+hemiLight.position.set(0, 40, 0);
+scene.add(hemiLight);
+
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
+dirLight.position.set(18, 36, 22);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.width = 1024;
+dirLight.shadow.mapSize.height = 1024;
+dirLight.shadow.camera.near = 2;
+dirLight.shadow.camera.far = 95;
+const d = 34;
+dirLight.shadow.camera.left = -d;
+dirLight.shadow.camera.right = d;
+dirLight.shadow.camera.top = d;
+dirLight.shadow.camera.bottom = -d;
+scene.add(dirLight);
+scene.add(dirLight.target);
+
+function createCarpetTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillRect(128, 128, 128, 128);
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(2, 2, 124, 124);
+    ctx.strokeRect(130, 130, 124, 124);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+}
+
+const baseCarpetTex = createCarpetTexture();
+
+const MAT = {
+    cubicleBase: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 }),
+    cubicleGlass: new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.55, roughness: 0.2 }),
+    cubicleFrame: new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 }),
+    boostBlue: new THREE.MeshBasicMaterial({ color: 0x0284c7 }),
+    bumpRed: new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 }),
+    boxCardboard: new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.8 }),
+    potTerracotta: new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.7 }),
+    plantGreen: new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.6 }),
+    shirt: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 }),
+    waterBlue: new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.75 }),
+    deskWood: new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.65 }),
+    deskLeg: new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 }),
+    monitorBlack: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4 }),
+    monitorScreen: new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
+    extRed: new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35 })
+};
+
+let courseGroup = new THREE.Group();
+scene.add(courseGroup);
+let wallColliders = [];
+let boostPads = [];
+let speedBumps = [];
+let dynamicProps = [];
+let finishZone = null;
+let finishRibbon = null;
+let trackWaypoints = [];
+
+// 玩家轉椅與上班族角色 3D 模型建構
+const playerRoot = new THREE.Group();
+scene.add(playerRoot);
+
+const chairTiltGroup = new THREE.Group();
+playerRoot.add(chairTiltGroup);
+
+const chairSpinGroup = new THREE.Group();
+chairTiltGroup.add(chairSpinGroup);
+
+// 五爪滾輪底座
+const baseHub = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.36, 10), MAT.monitorBlack);
+baseHub.position.y = 0.24;
+chairTiltGroup.add(baseHub);
+
+for (let i = 0; i < 5; i++) {
+    const ang = (i / 5) * Math.PI * 2;
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.48), MAT.monitorBlack);
+    leg.position.set(Math.sin(ang) * 0.24, 0.12, Math.cos(ang) * 0.24);
+    leg.rotation.y = ang;
+    chairTiltGroup.add(leg);
+
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 8), MAT.cubicleFrame);
+    wheel.rotation.z = Math.PI / 2;
+    wheel.position.set(Math.sin(ang) * 0.44, 0.06, Math.cos(ang) * 0.44);
+    chairTiltGroup.add(wheel);
+}
+
+// 座椅坐墊與椅背
+const seatMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.68, 0.14, 0.66),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 })
+);
+seatMesh.position.y = 0.46;
+seatMesh.castShadow = true;
+chairSpinGroup.add(seatMesh);
+
+const backRest = new THREE.Mesh(
+    new THREE.BoxGeometry(0.62, 0.68, 0.12),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 })
+);
+backRest.position.set(0, 0.84, 0.28);
+backRest.castShadow = true;
+chairSpinGroup.add(backRest);
+
+// 上班族角色 (白襯衫 + 領帶 + 圓頭)
+const torso = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.56, 0.32), MAT.shirt);
+torso.position.set(0, 0.82, 0.02);
+torso.castShadow = true;
+chairSpinGroup.add(torso);
+
+const tie = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.36, 0.04), MAT.extRed);
+tie.position.set(0, 0.84, -0.15);
+chairSpinGroup.add(tie);
+
+const head = new THREE.Mesh(
+    new THREE.SphereGeometry(0.24, 14, 14),
+    new THREE.MeshStandardMaterial({ color: 0xfed7aa, roughness: 0.5 })
+);
+head.position.set(0, 1.32, 0.0);
+head.castShadow = true;
+chairSpinGroup.add(head);
+
+const hair = new THREE.Mesh(
+    new THREE.SphereGeometry(0.25, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
+    MAT.monitorBlack
+);
+hair.position.set(0, 1.35, 0.02);
+chairSpinGroup.add(hair);
+
+// 手持滅火器與噴嘴
+const extinguisher = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.48, 12), MAT.extRed);
+extinguisher.rotation.x = Math.PI / 2;
+extinguisher.position.set(0.32, 0.78, 0.08);
+extinguisher.castShadow = true;
+chairSpinGroup.add(extinguisher);
+
+const nozzlePoint = new THREE.Object3D();
+nozzlePoint.position.set(0.32, 0.78, 0.38);
+chairSpinGroup.add(nozzlePoint);
+
+// 轉向預測導引點陣列
+const guideGroup = new THREE.Group();
+scene.add(guideGroup);
+const guideDots = [];
+for (let i = 0; i < 5; i++) {
+    const dot = new THREE.Mesh(
+        new THREE.ConeGeometry(0.22 - i * 0.02, 0.45, 3),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.85 - i * 0.12 })
+    );
+    dot.rotation.x = -Math.PI / 2;
+    guideGroup.add(dot);
+    guideDots.push(dot);
+}
+
+// 噴射煙霧與甩尾胎痕粒子系統
+const smokeParticles = [];
+const skidMarks = [];
+
+function spawnSmoke(pos, backDir, isTurbo = false) {
+    const geo = new THREE.SphereGeometry(isTurbo ? 0.28 : 0.2, 8, 8);
+    const mat = new THREE.MeshBasicMaterial({
+        color: isTurbo ? 0x38bdf8 : 0xffffff,
+        transparent: true,
+        opacity: 0.85
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.copy(pos);
+    scene.add(mesh);
+
+    const vel = backDir.clone().multiplyScalar(5 + Math.random() * 4);
+    vel.x += (Math.random() - 0.5) * 2.2;
+    vel.y += 0.8 + Math.random() * 1.2;
+    vel.z += (Math.random() - 0.5) * 2.2;
+
+    smokeParticles.push({ mesh, vel, life: 0.42, maxLife: 0.42 });
+}
+
+function spawnSkidMark(x, z, yaw, isTurbo = false) {
+    const geo = new THREE.PlaneGeometry(0.18, 0.65);
+    const mat = new THREE.MeshBasicMaterial({
+        color: isTurbo ? 0x0284c7 : 0x334155,
+        transparent: true,
+        opacity: 0.35
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.rotation.z = yaw;
+    mesh.position.set(x, player.pos.y + 0.025, z);
+    scene.add(mesh);
+    skidMarks.push({ mesh, life: 1.6, maxLife: 1.6 });
+}
+
+function addTrackFloor(x, z, w, d, y = 0) {
+    const tex = baseCarpetTex.clone();
+    tex.needsUpdate = true;
+    tex.repeat.set(Math.max(1, Math.round(w / 4)), Math.max(1, Math.round(d / 4)));
+    const geo = new THREE.BoxGeometry(w, 0.4, d);
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y - 0.2, z);
+    mesh.receiveShadow = true;
+    courseGroup.add(mesh);
+
+    // 若為高架二樓以上地板，加上深灰鋼樑支撐底板增加立體層次感
+    if (y > 0.2) {
+        const support = new THREE.Mesh(
+            new THREE.BoxGeometry(w + 0.2, 0.35, d + 0.2),
+            MAT.cubicleFrame
+        );
+        support.position.set(x, y - 0.52, z);
+        courseGroup.add(support);
+    }
+}
+
+// 原本畫風的辦公室隔間牆：下半部灰色屏風板 + 上半部淡藍毛玻璃 + 深灰頂邊框 (支援高度 y)
+function addWallBox(x, z, w, d, y = 0) {
+    // 下半部屏風隔板 (高度 1.15m)
+    const lowerH = 1.15;
+    const lowerMesh = new THREE.Mesh(new THREE.BoxGeometry(w, lowerH, d), MAT.cubicleBase);
+    lowerMesh.position.set(x, y + lowerH / 2, z);
+    lowerMesh.castShadow = true;
+    lowerMesh.receiveShadow = true;
+    courseGroup.add(lowerMesh);
+
+    // 上半部淡藍半透明毛玻璃 (高度 0.75m)
+    const glassH = 0.75;
+    const glassMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.max(0.2, w - 0.08), glassH, Math.max(0.2, d - 0.08)),
+        MAT.cubicleGlass
+    );
+    glassMesh.position.set(x, y + lowerH + glassH / 2, z);
+    courseGroup.add(glassMesh);
+
+    // 頂部與底部深灰金屬壓條
+    const topCap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.12, d + 0.04), MAT.cubicleFrame);
+    topCap.position.set(x, y + lowerH + glassH + 0.06, z);
+    courseGroup.add(topCap);
+
+    const baseKick = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.14, d + 0.04), MAT.cubicleFrame);
+    baseKick.position.set(x, y + 0.07, z);
+    courseGroup.add(baseKick);
+
+    wallColliders.push({
+        minX: x - w / 2,
+        maxX: x + w / 2,
+        minZ: z - d / 2,
+        maxZ: z + d / 2,
+        y: y
+    });
+}
+
+function addBoostPad(x, z, rotY = 0, y = 0) {
+    const group = new THREE.Group();
+    group.position.set(x, y + 0.02, z);
+    group.rotation.y = rotY;
+
+    const base = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.04, 3.6), MAT.boostBlue);
+    group.add(base);
+
+    const arrow = new THREE.Mesh(
+        new THREE.ConeGeometry(0.85, 1.4, 3),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    arrow.rotation.x = -Math.PI / 2;
+    arrow.position.y = 0.04;
+    group.add(arrow);
+
+    courseGroup.add(group);
+    boostPads.push({ x, z, y, radius: 2.1 });
+}
+
+function addSpeedBump(x, z, rotY = 0, y = 0) {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 5.2, 10), MAT.bumpRed);
+    mesh.rotation.z = Math.PI / 2;
+    mesh.rotation.y = rotY;
+    mesh.position.set(x, y + 0.14, z);
+    mesh.castShadow = true;
+    courseGroup.add(mesh);
+    speedBumps.push({ x, z, y, radius: 2.4 });
+}
+
+function addTurnArrow(x, z, rotY, y = 0) {
+    const group = new THREE.Group();
+    group.position.set(x, y + 0.02, z);
+    group.rotation.y = rotY;
+
+    const shaft = new THREE.Mesh(
+        new THREE.BoxGeometry(0.55, 0.03, 1.8),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.78 })
+    );
+    shaft.position.z = 0.4;
+    group.add(shaft);
+
+    const head = new THREE.Mesh(
+        new THREE.ConeGeometry(0.95, 1.3, 3),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.78 })
+    );
+    head.rotation.x = -Math.PI / 2;
+    head.position.z = -0.9;
+    group.add(head);
+
+    courseGroup.add(group);
+}
+
+function addDecorProp(type, x, z, rotY = 0, y = 0) {
+    const group = new THREE.Group();
+    group.position.set(x, y, z);
+    group.rotation.y = rotY;
+
+    if (type === 'box') {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.75, 0.85), MAT.boxCardboard);
+        box.position.y = 0.375;
+        box.castShadow = true;
+        group.add(box);
+    } else if (type === 'plant') {
+        const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.24, 0.48, 10), MAT.potTerracotta);
+        pot.position.y = 0.24;
+        pot.castShadow = true;
+        group.add(pot);
+        const leaf = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45), MAT.plantGreen);
+        leaf.position.y = 0.72;
+        leaf.castShadow = true;
+        group.add(leaf);
+    } else if (type === 'water') {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.05, 0.65), MAT.shirt);
+        body.position.y = 0.525;
+        body.castShadow = true;
+        group.add(body);
+        const jug = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.55, 12), MAT.waterBlue);
+        jug.position.y = 1.32;
+        jug.castShadow = true;
+        group.add(jug);
+    } else if (type === 'desk') {
+        const top = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.12, 1.0), MAT.deskWood);
+        top.position.y = 0.75;
+        top.castShadow = true;
+        group.add(top);
+        [[-0.8, -0.4], [0.8, -0.4], [-0.8, 0.4], [0.8, 0.4]].forEach(([lx, lz]) => {
+            const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.75, 0.1), MAT.deskLeg);
+            leg.position.set(lx, 0.375, lz);
+            group.add(leg);
+        });
+        const monitor = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.48, 0.08), MAT.monitorBlack);
+        monitor.position.set(0, 1.08, -0.2);
+        group.add(monitor);
+        const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.4), MAT.monitorScreen);
+        screen.position.set(0, 1.08, -0.155);
+        group.add(screen);
+    }
+
+    courseGroup.add(group);
+    dynamicProps.push({
+        mesh: group,
+        groundY: y,
+        radius: type === 'desk' ? 1.05 : 0.65,
+        vel: new THREE.Vector3(),
+        angVel: new THREE.Vector3(),
+        knocked: false
+    });
+}
+
+function buildFinishArch(x, z, width = 12, y = 0) {
+    const cols = Math.floor(width);
+    const tileW = width / cols;
+    for (let r = 0; r < 2; r++) {
+        for (let c = 0; c < cols; c++) {
+            const isBlack = (r + c) % 2 === 0;
+            const tile = new THREE.Mesh(
+                new THREE.BoxGeometry(tileW, 0.04, 0.9),
+                new THREE.MeshBasicMaterial({ color: isBlack ? 0x0f172a : 0xffffff })
+            );
+            tile.position.set(x - width / 2 + tileW * (c + 0.5), y + 0.02, z - 0.45 + r * 0.9);
+            courseGroup.add(tile);
+        }
+    }
+
+    [-width / 2 + 0.3, width / 2 - 0.3].forEach(px => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 4.2, 12), MAT.extRed);
+        post.position.set(x + px, y + 2.1, z);
+        post.castShadow = true;
+        courseGroup.add(post);
+    });
+
+    const banner = new THREE.Mesh(
+        new THREE.BoxGeometry(width, 0.95, 0.35),
+        new THREE.MeshToonMaterial({ color: 0xfacc15 })
+    );
+    banner.position.set(x, y + 3.85, z);
+    banner.castShadow = true;
+    courseGroup.add(banner);
+    finishRibbon = banner;
+
+    finishZone = {
+        minX: x - width / 2,
+        maxX: x + width / 2,
+        minZ: z - 2.2,
+        maxZ: z + 2.2,
+        y: y
+    };
+}
+
+/**
+ * 支援 3D 多層樓高度與上下坡道 (Ramps) 的網格自動外圍牆壁生成器
+ * 每個網格座標支援多層樓高度儲存，使上下層天橋可以立體跨越而不互相干擾！
+ */
+function buildTrackFromWaypoints(waypoints, trackWidth = 12) {
+    // 1. 自動在任何「斜坡轉折點」前後插入 8m 平直轉彎緩衝平台，確保轉彎與上下坡完全分離、絕不斜角穿牆
+    const expandedWaypoints = [];
+    for (let i = 0; i < waypoints.length; i++) {
+        const curr = { x: waypoints[i].x, y: waypoints[i].y || 0, z: waypoints[i].z };
+        if (i === 0 || i === waypoints.length - 1) {
+            expandedWaypoints.push(curr);
+            continue;
+        }
+        const prev = { x: waypoints[i - 1].x, y: waypoints[i - 1].y || 0, z: waypoints[i - 1].z };
+        const next = { x: waypoints[i + 1].x, y: waypoints[i + 1].y || 0, z: waypoints[i + 1].z };
+        const inIsRamp = Math.abs(curr.y - prev.y) > 0.05;
+        const outIsRamp = Math.abs(next.y - curr.y) > 0.05;
+
+        if (inIsRamp) {
+            const dx = curr.x - prev.x;
+            const dz = curr.z - prev.z;
+            const len = Math.hypot(dx, dz) || 1;
+            const pad = Math.min(8.0, len * 0.25);
+            expandedWaypoints.push({
+                x: curr.x - (dx / len) * pad,
+                y: curr.y,
+                z: curr.z - (dz / len) * pad
+            });
+        }
+        expandedWaypoints.push(curr);
+        if (outIsRamp) {
+            const dx = next.x - curr.x;
+            const dz = next.z - curr.z;
+            const len = Math.hypot(dx, dz) || 1;
+            const pad = Math.min(8.0, len * 0.25);
+            expandedWaypoints.push({
+                x: curr.x + (dx / len) * pad,
+                y: curr.y,
+                z: curr.z + (dz / len) * pad
+            });
+        }
+    }
+
+    trackWaypoints = expandedWaypoints.map(p => new THREE.Vector3(p.x, p.y, p.z));
+    const cellSize = 2.0;
+    const halfCells = Math.round((trackWidth / 2) / cellSize);
+    const openCells = new Map(); // key: `${gx},${gz},${layer}` -> { gx, gz, layer, y, isRamp }
+    const portalMasks = [];      // 記錄所有「斜坡起點與終點出入口」的橫向門洞區域，嚴禁在門口生成任何牆壁
+    const rampVolumes = [];      // 記錄所有斜坡的 3D 空間包絡，嚴禁任何樓層牆壁侵入斜坡通道
+
+    const getLayer = (y) => Math.round(y / 2.2);
+    const toKey = (gx, gz, layer) => `${gx},${gz},${layer}`;
+
+    for (let i = 0; i < expandedWaypoints.length - 1; i++) {
+        const a = expandedWaypoints[i];
+        const b = expandedWaypoints[i + 1];
+        const ay = a.y;
+        const by = b.y;
+        const isRamp = Math.abs(by - ay) > 0.05;
+
+        const minGX = Math.round(Math.min(a.x, b.x) / cellSize) - halfCells;
+        const maxGX = Math.round(Math.max(a.x, b.x) / cellSize) + halfCells - 1;
+        const minGZ = Math.round(Math.min(a.z, b.z) / cellSize) - halfCells;
+        const maxGZ = Math.round(Math.max(a.z, b.z) / cellSize) + halfCells - 1;
+
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const segLenSq = dx * dx + dz * dz || 1;
+        const segLen = Math.sqrt(segLenSq);
+
+        if (isRamp) {
+            // 註冊斜坡兩端出入口門洞遮罩 (前後各延伸 5.0m，寬度等於 trackWidth - 0.2m)
+            portalMasks.push({
+                ax: a.x, az: a.z, ay,
+                bx: b.x, bz: b.z, by,
+                dx, dz, segLen
+            });
+            rampVolumes.push({
+                ax: a.x, az: a.z, ay,
+                bx: b.x, bz: b.z, by,
+                dx, dz, segLen,
+                minY: Math.min(ay, by) - 1.5,
+                maxY: Math.max(ay, by) + 2.5
+            });
+        }
+
+        for (let gx = minGX; gx <= maxGX; gx++) {
+            for (let gz = minGZ; gz <= maxGZ; gz++) {
+                const wx = (gx + 0.5) * cellSize;
+                const wz = (gz + 0.5) * cellSize;
+                const t = THREE.MathUtils.clamp(((wx - a.x) * dx + (wz - a.z) * dz) / segLenSq, 0, 1);
+                const cellY = ay + (by - ay) * t;
+                const layer = isRamp ? `ramp_${i}` : `lvl_${getLayer(cellY)}`;
+                const key = toKey(gx, gz, layer);
+
+                openCells.set(key, {
+                    gx,
+                    gz,
+                    layer,
+                    y: cellY,
+                    isRamp
+                });
+            }
+        }
+
+        // 若為斜坡，建立完整平滑的 3D 斜坡地板與兩側精準對齊護欄
+        if (isRamp) {
+            const midX = (a.x + b.x) * 0.5;
+            const midZ = (a.z + b.z) * 0.5;
+            const midY = (ay + by) * 0.5;
+            const horizLen = segLen;
+            const rise = by - ay;
+            const pitchAngle = Math.atan2(rise, horizLen);
+            const yawAngle = Math.atan2(-dx, -dz);
+            const slopeLen = Math.hypot(horizLen, rise);
+
+            const rampGroup = new THREE.Group();
+            rampGroup.position.set(midX, midY, midZ);
+            rampGroup.rotation.y = yawAngle;
+
+            const tex = baseCarpetTex.clone();
+            tex.needsUpdate = true;
+            tex.repeat.set(Math.round(trackWidth / 4), Math.max(1, Math.round(slopeLen / 4)));
+            const deck = new THREE.Mesh(
+                new THREE.BoxGeometry(trackWidth, 0.38, slopeLen + 0.25),
+                new THREE.MeshStandardMaterial({ map: tex, color: 0xfef9c3, roughness: 0.75 })
+            );
+            deck.position.y = -0.205;
+            deck.rotation.x = pitchAngle;
+            deck.receiveShadow = true;
+            rampGroup.add(deck);
+
+            const beam = new THREE.Mesh(
+                new THREE.BoxGeometry(trackWidth + 0.1, 0.32, Math.max(1, slopeLen - 0.1)),
+                MAT.cubicleFrame
+            );
+            beam.position.y = -0.5;
+            beam.rotation.x = pitchAngle;
+            rampGroup.add(beam);
+
+            // 斜坡左右護欄嚴格貼齊斜坡起終點 (不向前後突出侵入轉彎平台)
+            [-trackWidth / 2 - 1.0, trackWidth / 2 + 1.0].forEach(sideX => {
+                const wallLower = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.15, slopeLen), MAT.cubicleBase);
+                wallLower.position.set(sideX, 0.575, 0);
+                wallLower.rotation.x = pitchAngle;
+                wallLower.castShadow = true;
+                wallLower.receiveShadow = true;
+                rampGroup.add(wallLower);
+
+                const wallGlass = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.75, slopeLen), MAT.cubicleGlass);
+                wallGlass.position.set(sideX, 1.525, 0);
+                wallGlass.rotation.x = pitchAngle;
+                rampGroup.add(wallGlass);
+
+                const wallCap = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.14, slopeLen), MAT.cubicleFrame);
+                wallCap.position.set(sideX, 1.96, 0);
+                wallCap.rotation.x = pitchAngle;
+                rampGroup.add(wallCap);
+            });
+
+            const segSteps = Math.max(8, Math.ceil(horizLen / 1.8));
+            const perpX = -dz / segLen;
+            const perpZ = dx / segLen;
+            const offsetSide = trackWidth / 2 + 1.0;
+            for (let s = 0; s <= segSteps; s++) {
+                const st = s / segSteps;
+                const sx = a.x + dx * st;
+                const sz = a.z + dz * st;
+                const sy = ay + rise * st;
+                [-1, 1].forEach(dirSign => {
+                    const wx = sx + perpX * offsetSide * dirSign;
+                    const wz = sz + perpZ * offsetSide * dirSign;
+                    wallColliders.push({
+                        minX: wx - 1.05,
+                        maxX: wx + 1.05,
+                        minZ: wz - 1.05,
+                        maxZ: wz + 1.05,
+                        y: sy
+                    });
+                });
+            }
+
+            courseGroup.add(rampGroup);
+        }
+
+        if (i > 0) {
+            const prevA = expandedWaypoints[i - 1];
+            const inDx = a.x - prevA.x;
+            const inDz = a.z - prevA.z;
+            // 僅在方向真正轉彎時才放置轉彎箭頭 (跳過緩衝直道中繼點)
+            if (Math.abs(inDx * dz - inDz * dx) > 0.1) {
+                const rotY = Math.atan2(-dx, -dz);
+                addTurnArrow(a.x, a.z, rotY, ay);
+            }
+        }
+    }
+
+    // 鋪設所有水平樓層地板
+    const flatByLayer = new Map();
+    openCells.forEach(cell => {
+        if (cell.isRamp) return;
+        const mapKey = `${cell.layer}_${cell.gx}`;
+        if (!flatByLayer.has(mapKey)) flatByLayer.set(mapKey, []);
+        flatByLayer.get(mapKey).push(cell);
+    });
+
+    flatByLayer.forEach(cells => {
+        cells.sort((a, b) => a.gz - b.gz);
+        let start = cells[0];
+        let prev = cells[0];
+        for (let i = 1; i <= cells.length; i++) {
+            if (i < cells.length && cells[i].gz === prev.gz + 1) {
+                prev = cells[i];
+            } else {
+                const wx = (start.gx + 0.5) * cellSize;
+                const wz = ((start.gz + prev.gz) * 0.5 + 0.5) * cellSize;
+                const depth = (prev.gz - start.gz + 1) * cellSize;
+                addTrackFloor(wx, wz, cellSize, depth, start.y);
+                if (i < cells.length) {
+                    start = cells[i];
+                    prev = cells[i];
+                }
+            }
+        }
+    });
+
+    // 檢查單一牆塊 (wx, wz, wy) 是否會擋住任何跑道、斜坡通道、或斜坡出入口門洞
+    const isWallBlockedOrProtruding = (wx, wz, wy) => {
+        const gx = Math.floor(wx / cellSize);
+        const gz = Math.floor(wz / cellSize);
+
+        // 1. 凡與任何水平跑道重疊且垂直高度會穿模 (牆高 2.02m) 者，禁止生成
+        for (const cell of openCells.values()) {
+            if (!cell.isRamp && cell.gx === gx && cell.gz === gz && Math.abs(cell.y - wy) < 2.25) {
+                return true;
+            }
+        }
+
+        // 2. 凡落入任何斜坡出入口門洞遮罩內者，絕對禁止生成任何橫向擋路牆
+        const portalHalfW = trackWidth / 2 - 0.1;
+        for (const p of portalMasks) {
+            const relX = wx - p.ax;
+            const relZ = wz - p.az;
+            const along = (relX * p.dx + relZ * p.dz) / p.segLen;
+            const perp = Math.abs(relX * (-p.dz) + relZ * p.dx) / p.segLen;
+            // 在斜坡起點前後 5m 與終點前後 5m 的跑道淨寬內，清空所有端牆
+            if (along >= -5.0 && along <= p.segLen + 5.0 && perp <= portalHalfW) {
+                if (wy >= Math.min(p.ay, p.by) - 2.2 && wy <= Math.max(p.ay, p.by) + 2.2) {
+                    return true;
+                }
+            }
+        }
+
+        // 3. 凡落入斜坡本體與斜坡護欄占用空間內者，禁止生成多餘牆塊
+        const rampOuterHalfW = trackWidth / 2 + 1.85;
+        for (const r of rampVolumes) {
+            if (wy < r.minY || wy > r.maxY) continue;
+            const relX = wx - r.ax;
+            const relZ = wz - r.az;
+            const along = (relX * r.dx + relZ * r.dz) / r.segLen;
+            const perp = Math.abs(relX * (-r.dz) + relZ * r.dx) / r.segLen;
+            if (along >= -0.8 && along <= r.segLen + 0.8 && perp <= rampOuterHalfW) {
+                return true;
+            }
+        }
+
+        return false;
+    };
+
+    // 建立各樓層外圍隔間牆
+    const wallCells = new Map();
+    const neighborDirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+    openCells.forEach(cell => {
+        if (cell.isRamp) return;
+        for (const [ox, oz] of neighborDirs) {
+            const nx = cell.gx + ox;
+            const nz = cell.gz + oz;
+            const wx = (nx + 0.5) * cellSize;
+            const wz = (nz + 0.5) * cellSize;
+            if (!isWallBlockedOrProtruding(wx, wz, cell.y)) {
+                const wKey = `${nx},${nz},${cell.layer}`;
+                if (!wallCells.has(wKey)) {
+                    wallCells.set(wKey, { gx: nx, gz: nz, layer: cell.layer, y: cell.y });
+                }
+            }
+        }
+    });
+
+    wallCells.forEach(w => {
+        const wx = (w.gx + 0.5) * cellSize;
+        const wz = (w.gz + 0.5) * cellSize;
+        addWallBox(wx, wz, cellSize, cellSize, w.y);
+    });
+}
+
+// 根據當前玩家 (x, z, 當前高度) 查詢精確的賽道地面高度與斜坡坡度
+function getTrackSurfaceAt(x, z, currentY) {
+    let bestY = null;
+    let bestDist = Infinity;
+    let slopePitch = 0;
+
+    for (let i = 0; i < trackWaypoints.length - 1; i++) {
+        const a = trackWaypoints[i];
+        const b = trackWaypoints[i + 1];
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const lenSq = dx * dx + dz * dz || 1;
+        const t = THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / lenSq, 0, 1);
+        const projX = a.x + dx * t;
+        const projZ = a.z + dz * t;
+        const lateralDist = Math.hypot(x - projX, z - projZ);
+
+        if (lateralDist <= 7.8) {
+            const segY = a.y + (b.y - a.y) * t;
+            const heightDiff = Math.abs(segY - currentY);
+            // 優先匹配與玩家目前所在樓層高度最接近的軌道 (支援上下層天橋立體重疊)
+            if (heightDiff < 2.2 && lateralDist < bestDist) {
+                bestDist = lateralDist;
+                bestY = segY;
+                const horizLen = Math.sqrt(lenSq);
+                slopePitch = Math.atan2(b.y - a.y, horizLen);
+            }
+        }
+    }
+
+    return {
+        y: bestY !== null ? bestY : currentY,
+        slopePitch
+    };
+}
+
+// 第 1 關：業務部標準走廊
+function buildStage1() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -48, y: 0 },
+        { x: 26, z: -48, y: 0 },
+        { x: 26, z: -96, y: 0 },
+        { x: 8, z: -96, y: 0 },
+        { x: 8, z: -146, y: 0 }
+    ], 12);
+
+    addBoostPad(0, -18, 0, 0);
+    addBoostPad(13, -48, -Math.PI / 2, 0);
+    addBoostPad(8, -120, 0, 0);
+    addSpeedBump(26, -72, 0, 0);
+
+    addDecorProp('box', -3.8, -28, 0, 0);
+    addDecorProp('plant', 4.2, -36, 0, 0);
+    addDecorProp('water', 22.0, -64, 0, 0);
+    addDecorProp('desk', 12.2, -110, 0, 0);
+
+    buildFinishArch(8, -140, 12, 0);
+}
+
+// 第 2 關：茶水間連續髮夾彎
+function buildStage2() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -56, y: 0 },
+        { x: 24, z: -56, y: 0 },
+        { x: 24, z: -12, y: 0 },
+        { x: 48, z: -12, y: 0 },
+        { x: 48, z: -88, y: 0 }
+    ], 12);
+
+    addBoostPad(0, -24, 0, 0);
+    addBoostPad(24, -34, Math.PI, 0);
+    addBoostPad(48, -42, 0, 0);
+    addSpeedBump(12, -56, Math.PI / 2, 0);
+    addSpeedBump(36, -12, Math.PI / 2, 0);
+
+    addDecorProp('box', -4.0, -40, 0, 0);
+    addDecorProp('water', 28.2, -26, 0, 0);
+    addDecorProp('plant', 44.0, -62, 0, 0);
+
+    buildFinishArch(48, -82, 12, 0);
+}
+
+// 第 3 關：研發部雙迴廊折返道
+function buildStage3() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -42, y: 0 },
+        { x: -34, z: -42, y: 0 },
+        { x: -34, z: -94, y: 0 },
+        { x: 24, z: -94, y: 0 },
+        { x: 24, z: -144, y: 0 }
+    ], 12);
+
+    addBoostPad(0, -20, 0, 0);
+    addBoostPad(-17, -42, Math.PI / 2, 0);
+    addBoostPad(-34, -68, 0, 0);
+    addBoostPad(-4, -94, -Math.PI / 2, 0);
+    addBoostPad(24, -118, 0, 0);
+    addSpeedBump(10, -94, Math.PI / 2, 0);
+
+    addDecorProp('plant', -29, -56, 0, 0);
+    addDecorProp('desk', -29, -78, 0, 0);
+    addDecorProp('box', 20, -108, 0, 0);
+
+    buildFinishArch(24, -138, 12, 0);
+}
+
+// 第 4 關：財務部極限螺旋迴廊
+function buildStage4() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -76, y: 0 },
+        { x: 52, z: -76, y: 0 },
+        { x: 52, z: -16, y: 0 },
+        { x: 18, z: -16, y: 0 },
+        { x: 18, z: -56, y: 0 },
+        { x: 36, z: -56, y: 0 },
+        { x: 36, z: -34, y: 0 }
+    ], 12);
+
+    addBoostPad(0, -36, 0, 0);
+    addBoostPad(26, -76, -Math.PI / 2, 0);
+    addBoostPad(52, -46, Math.PI, 0);
+    addBoostPad(18, -36, 0, 0);
+    addSpeedBump(35, -16, Math.PI / 2, 0);
+
+    addDecorProp('box', 4.0, -56, 0, 0);
+    addDecorProp('plant', 48.0, -60, 0, 0);
+    addDecorProp('water', 22.0, -24, 0, 0);
+
+    buildFinishArch(36, -36, 12, 0);
+}
+
+// 第 5 關：頂樓天台極速蛇行道
+function buildStage5() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -40, y: 0 },
+        { x: -34, z: -40, y: 0 },
+        { x: -34, z: -78, y: 0 },
+        { x: 24, z: -78, y: 0 },
+        { x: 24, z: -116, y: 0 },
+        { x: -16, z: -116, y: 0 },
+        { x: -16, z: -162, y: 0 }
+    ], 12);
+
+    addBoostPad(0, -20, 0, 0);
+    addBoostPad(-18, -40, Math.PI / 2, 0);
+    addBoostPad(-6, -78, -Math.PI / 2, 0);
+    addBoostPad(4, -116, Math.PI / 2, 0);
+    addBoostPad(-16, -140, 0, 0);
+    addSpeedBump(10, -78, Math.PI / 2, 0);
+
+    addDecorProp('box', -30, -58, 0, 0);
+    addDecorProp('plant', 20, -96, 0, 0);
+
+    buildFinishArch(-16, -156, 12, 0);
+}
+
+// 第 6 關：大型會議室雙環繞行道
+function buildStage6() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -54, y: 0 },
+        { x: -42, z: -54, y: 0 },
+        { x: -42, z: -18, y: 0 },
+        { x: -18, z: -18, y: 0 },
+        { x: -18, z: -96, y: 0 },
+        { x: 28, z: -96, y: 0 },
+        { x: 28, z: -146, y: 0 }
+    ], 12);
+
+    addBoostPad(0, -26, 0, 0);
+    addBoostPad(-22, -54, Math.PI / 2, 0);
+    addBoostPad(-18, -72, 0, 0);
+    addBoostPad(6, -96, -Math.PI / 2, 0);
+    addBoostPad(28, -120, 0, 0);
+    addSpeedBump(-42, -36, 0, 0);
+
+    addDecorProp('desk', -38, -48, 0, 0);
+    addDecorProp('plant', 24, -108, 0, 0);
+
+    buildFinishArch(28, -140, 12, 0);
+}
+
+// 第 7 關：人事部階梯閃電快切道
+function buildStage7() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -34, y: 0 },
+        { x: 26, z: -34, y: 0 },
+        { x: 26, z: -68, y: 0 },
+        { x: 52, z: -68, y: 0 },
+        { x: 52, z: -104, y: 0 },
+        { x: 78, z: -104, y: 0 },
+        { x: 78, z: -148, y: 0 }
+    ], 12);
+
+    addBoostPad(0, -16, 0, 0);
+    addBoostPad(13, -34, -Math.PI / 2, 0);
+    addBoostPad(39, -68, -Math.PI / 2, 0);
+    addBoostPad(65, -104, -Math.PI / 2, 0);
+    addBoostPad(78, -126, 0, 0);
+    addSpeedBump(26, -52, 0, 0);
+
+    addDecorProp('water', 22, -46, 0, 0);
+    addDecorProp('box', 48, -86, 0, 0);
+
+    buildFinishArch(78, -142, 12, 0);
+}
+
+// 第 8 關：資訊機房極速長直道
+function buildStage8() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -118, y: 0 },
+        { x: -38, z: -118, y: 0 },
+        { x: -38, z: -186, y: 0 }
+    ], 12);
+
+    addBoostPad(0, -24, 0, 0);
+    addBoostPad(0, -56, 0, 0);
+    addBoostPad(0, -88, 0, 0);
+    addBoostPad(-19, -118, Math.PI / 2, 0);
+    addBoostPad(-38, -148, 0, 0);
+    addSpeedBump(0, -104, 0, 0);
+
+    addDecorProp('desk', 4.0, -40, 0, 0);
+    addDecorProp('desk', -4.0, -72, 0, 0);
+    addDecorProp('plant', -34, -164, 0, 0);
+
+    buildFinishArch(-38, -180, 12, 0);
+}
+
+// 第 9 關：總務部三連發 U 型折返
+function buildStage9() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -52, y: 0 },
+        { x: 24, z: -52, y: 0 },
+        { x: 24, z: -12, y: 0 },
+        { x: 48, z: -12, y: 0 },
+        { x: 48, z: -58, y: 0 },
+        { x: 72, z: -58, y: 0 },
+        { x: 72, z: -112, y: 0 }
+    ], 12);
+
+    addBoostPad(0, -24, 0, 0);
+    addBoostPad(24, -32, Math.PI, 0);
+    addBoostPad(48, -36, 0, 0);
+    addBoostPad(72, -84, 0, 0);
+    addSpeedBump(12, -52, Math.PI / 2, 0);
+    addSpeedBump(60, -58, Math.PI / 2, 0);
+
+    addDecorProp('box', 28, -26, 0, 0);
+    addDecorProp('water', 68, -72, 0, 0);
+
+    buildFinishArch(72, -106, 12, 0);
+}
+
+// 第 10 關 (已修復)：董事長室豪華迴廊 (消除自交重疊，改為寬敞清晰的立體 S 型大迂迴)
+function buildStage10() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -56, y: 0 },
+        { x: 42, z: -56, y: 0 },
+        { x: 42, z: -18, y: 0 },
+        { x: 76, z: -18, y: 0 },
+        { x: 76, z: -96, y: 0 },
+        { x: 24, z: -96, y: 0 },
+        { x: 24, z: -152, y: 0 }
+    ], 12);
+
+    addBoostPad(0, -28, 0, 0);
+    addBoostPad(22, -56, -Math.PI / 2, 0);
+    addBoostPad(58, -18, -Math.PI / 2, 0);
+    addBoostPad(76, -56, 0, 0);
+    addBoostPad(50, -96, Math.PI / 2, 0);
+    addBoostPad(24, -124, 0, 0);
+    addSpeedBump(42, -38, 0, 0);
+    addSpeedBump(36, -96, Math.PI / 2, 0);
+
+    addDecorProp('desk', 4.0, -40, 0, 0);
+    addDecorProp('water', 72.0, -36, 0, 0);
+    addDecorProp('plant', 72.0, -78, 0, 0);
+    addDecorProp('box', 28.0, -138, 0, 0);
+
+    buildFinishArch(24, -146, 12, 0);
+}
+
+// 第 11 關：二樓空中高架走廊 (首度長上坡衝上 y=4m 二樓走廊)
+function buildStage11() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -28, y: 0 },
+        { x: 0, z: -64, y: 4.0 },
+        { x: 34, z: -64, y: 4.0 },
+        { x: 34, z: -116, y: 4.0 }
+    ], 12);
+
+    addBoostPad(0, -18, 0, 0);
+    addBoostPad(18, -64, -Math.PI / 2, 4.0);
+    addBoostPad(34, -90, 0, 4.0);
+    addSpeedBump(34, -78, 0, 4.0);
+
+    addDecorProp('box', 4.0, -14, 0, 0);
+    addDecorProp('plant', 30.0, -72, 0, 4.0);
+    addDecorProp('desk', 30.0, -102, 0, 4.0);
+
+    buildFinishArch(34, -110, 12, 4.0);
+}
+
+// 第 12 關：跨樓層立體天橋賽道 (升上二樓後從一樓賽道正上方立體跨越)
+function buildStage12() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -48, y: 0 },
+        { x: 36, z: -48, y: 0 },
+        { x: 36, z: -20, y: 4.2 },
+        { x: -18, z: -20, y: 4.2 },
+        { x: -18, z: -84, y: 4.2 }
+    ], 12);
+
+    addBoostPad(0, -24, 0, 0);
+    addBoostPad(18, -48, -Math.PI / 2, 0);
+    addBoostPad(14, -20, Math.PI / 2, 4.2);
+    addBoostPad(-18, -52, 0, 4.2);
+    addSpeedBump(-6, -20, Math.PI / 2, 4.2);
+
+    addDecorProp('water', -4.0, -36, 0, 0);
+    addDecorProp('plant', 32.0, -44, 0, 0);
+    addDecorProp('box', -14.0, -68, 0, 4.2);
+
+    buildFinishArch(-18, -78, 12, 4.2);
+}
+
+// 第 13 關：雲霄飛車波浪起伏道 (一樓 -> 二樓 -> 三樓 y=6.5m -> 俯衝回一樓)
+function buildStage13() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -22, y: 0 },
+        { x: 0, z: -52, y: 3.2 },
+        { x: 0, z: -72, y: 3.2 },
+        { x: 0, z: -104, y: 6.4 },
+        { x: 32, z: -104, y: 6.4 },
+        { x: 32, z: -140, y: 2.0 },
+        { x: 32, z: -176, y: 2.0 }
+    ], 12);
+
+    addBoostPad(0, -14, 0, 0);
+    addBoostPad(0, -62, 0, 3.2);
+    addBoostPad(16, -104, -Math.PI / 2, 6.4);
+    addBoostPad(32, -156, 0, 2.0);
+    addSpeedBump(32, -148, 0, 2.0);
+
+    addDecorProp('plant', 4.0, -62, 0, 3.2);
+    addDecorProp('desk', 28.0, -100, 0, 6.4);
+    addDecorProp('box', 28.0, -162, 0, 2.0);
+
+    buildFinishArch(32, -170, 12, 2.0);
+}
+
+// 第 14 關：總部立體螺旋高架塔 (盤旋爬升至 y=6.6m 三樓高空)
+function buildStage14() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -42, y: 0 },
+        { x: 0, z: -76, y: 3.2 },
+        { x: 46, z: -76, y: 3.2 },
+        { x: 46, z: -24, y: 6.4 },
+        { x: 18, z: -24, y: 6.4 },
+        { x: 18, z: -54, y: 6.4 }
+    ], 12);
+
+    addBoostPad(0, -22, 0, 0);
+    addBoostPad(22, -76, -Math.PI / 2, 3.2);
+    addBoostPad(32, -24, Math.PI / 2, 6.4);
+    addSpeedBump(18, -36, 0, 6.4);
+
+    addDecorProp('box', -4.0, -28, 0, 0);
+    addDecorProp('water', 42.0, -72, 0, 3.2);
+    addDecorProp('plant', 22.0, -28, 0, 6.4);
+
+    buildFinishArch(18, -48, 12, 6.4);
+}
+
+// 第 15 關：總裁空中殿堂最終戰 (確保所有斜坡起終點都有完整平直緩衝段，消除轉角牆體穿模)
+function buildStage15() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -24, y: 0 },
+        { x: 0, z: -60, y: 3.6 },
+        { x: 0, z: -76, y: 3.6 },
+        { x: 46, z: -76, y: 3.6 },
+        { x: 46, z: -116, y: 7.0 },
+        { x: 46, z: -132, y: 7.0 },
+        { x: -16, z: -132, y: 7.0 },
+        { x: -16, z: -42, y: 7.0 },
+        { x: -48, z: -42, y: 7.0 },
+        { x: -48, z: -60, y: 7.0 },
+        { x: -48, z: -102, y: 0 },
+        { x: -48, z: -146, y: 0 }
+    ], 12);
+
+    addBoostPad(0, -14, 0, 0);
+    addBoostPad(22, -76, -Math.PI / 2, 3.6);
+    addBoostPad(14, -132, Math.PI / 2, 7.0);
+    addBoostPad(-16, -86, Math.PI, 7.0);
+    addBoostPad(-48, -124, 0, 0);
+    addSpeedBump(-4, -132, Math.PI / 2, 7.0);
+
+    addDecorProp('desk', 42.0, -80, 0, 3.6);
+    addDecorProp('plant', -12.0, -128, 0, 7.0);
+    addDecorProp('box', -44.0, -132, 0, 0);
+
+    buildFinishArch(-48, -140, 12, 0);
+}
+
+// 第 16 關：東西雙塔空中天橋迴旋
+function buildStage16() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -26, y: 0 },
+        { x: 0, z: -60, y: 4.0 },
+        { x: 48, z: -60, y: 4.0 },
+        { x: 48, z: -102, y: 4.0 },
+        { x: -18, z: -102, y: 4.0 },
+        { x: -18, z: -136, y: 0 },
+        { x: -18, z: -168, y: 0 }
+    ], 12);
+
+    addBoostPad(0, -14, 0, 0);
+    addBoostPad(24, -60, -Math.PI / 2, 4.0);
+    addBoostPad(16, -102, Math.PI / 2, 4.0);
+    addBoostPad(-18, -152, 0, 0);
+    addSpeedBump(48, -82, 0, 4.0);
+
+    addDecorProp('plant', 44.0, -64, 0, 4.0);
+    addDecorProp('desk', -14.0, -98, 0, 4.0);
+    addDecorProp('box', -22.0, -154, 0, 0);
+
+    buildFinishArch(-18, -162, 12, 0);
+}
+
+// 第 17 關：營業部上下層立體迷宮
+function buildStage17() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -50, y: 0 },
+        { x: -36, z: -50, y: 0 },
+        { x: -36, z: -24, y: 4.2 },
+        { x: 26, z: -24, y: 4.2 },
+        { x: 26, z: -84, y: 4.2 },
+        { x: -12, z: -84, y: 4.2 },
+        { x: -12, z: -126, y: 4.2 }
+    ], 12);
+
+    addBoostPad(0, -24, 0, 0);
+    addBoostPad(-18, -50, Math.PI / 2, 0);
+    addBoostPad(-4, -24, -Math.PI / 2, 4.2);
+    addBoostPad(26, -54, 0, 4.2);
+    addBoostPad(-12, -104, 0, 4.2);
+    addSpeedBump(12, -24, Math.PI / 2, 4.2);
+
+    addDecorProp('water', -32.0, -46, 0, 0);
+    addDecorProp('plant', 22.0, -80, 0, 4.2);
+    addDecorProp('box', -8.0, -112, 0, 4.2);
+
+    buildFinishArch(-12, -120, 12, 4.2);
+}
+
+// 第 18 關：高空長坡極速俯衝峽谷
+function buildStage18() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -20, y: 0 },
+        { x: 0, z: -54, y: 4.5 },
+        { x: 0, z: -82, y: 4.5 },
+        { x: 0, z: -132, y: 0 },
+        { x: 34, z: -132, y: 0 },
+        { x: 34, z: -178, y: 0 }
+    ], 12);
+
+    addBoostPad(0, -12, 0, 0);
+    addBoostPad(0, -68, 0, 4.5);
+    addBoostPad(18, -132, -Math.PI / 2, 0);
+    addBoostPad(34, -156, 0, 0);
+    addSpeedBump(0, -126, 0, 0);
+
+    addDecorProp('desk', 4.0, -68, 0, 4.5);
+    addDecorProp('plant', 30.0, -136, 0, 0);
+
+    buildFinishArch(34, -172, 12, 0);
+}
+
+// 第 19 關：研發中心雙層空中螺旋塔
+function buildStage19() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -32, y: 0 },
+        { x: 0, z: -68, y: 3.6 },
+        { x: 46, z: -68, y: 3.6 },
+        { x: 46, z: -18, y: 7.2 },
+        { x: 18, z: -18, y: 7.2 },
+        { x: 18, z: -48, y: 7.2 },
+        { x: 18, z: -98, y: 3.2 },
+        { x: 18, z: -134, y: 3.2 }
+    ], 12);
+
+    addBoostPad(0, -16, 0, 0);
+    addBoostPad(22, -68, -Math.PI / 2, 3.6);
+    addBoostPad(32, -18, Math.PI / 2, 7.2);
+    addBoostPad(18, -116, 0, 3.2);
+    addSpeedBump(46, -44, Math.PI, 5.4);
+
+    addDecorProp('box', -4.0, -20, 0, 0);
+    addDecorProp('plant', 22.0, -22, 0, 7.2);
+    addDecorProp('water', 14.0, -118, 0, 3.2);
+
+    buildFinishArch(18, -128, 12, 3.2);
+}
+
+// 第 20 關：集團總裁終極大滿貫 (重新規劃三層立體階梯盤旋路線，徹底消除軌道重疊)
+function buildStage20() {
+    buildTrackFromWaypoints([
+        { x: 0, z: 4, y: 0 },
+        { x: 0, z: -26, y: 0 },
+        { x: 0, z: -60, y: 3.8 },
+        { x: 38, z: -60, y: 3.8 },
+        { x: 38, z: -24, y: 3.8 },
+        { x: 74, z: -24, y: 3.8 },
+        { x: 74, z: -64, y: 7.4 },
+        { x: 74, z: -108, y: 7.4 },
+        { x: 22, z: -108, y: 7.4 },
+        { x: 22, z: -144, y: 7.4 },
+        { x: -34, z: -144, y: 7.4 },
+        { x: -34, z: -104, y: 3.6 },
+        { x: -34, z: -56, y: 0 },
+        { x: -34, z: -12, y: 0 }
+    ], 12);
+
+    addBoostPad(0, -14, 0, 0);
+    addBoostPad(19, -60, -Math.PI / 2, 3.8);
+    addBoostPad(56, -24, -Math.PI / 2, 3.8);
+    addBoostPad(74, -86, 0, 7.4);
+    addBoostPad(48, -108, Math.PI / 2, 7.4);
+    addBoostPad(-6, -144, Math.PI / 2, 7.4);
+    addBoostPad(-34, -34, Math.PI, 0);
+    addSpeedBump(38, -42, Math.PI, 3.8);
+    addSpeedBump(34, -108, Math.PI / 2, 7.4);
+
+    addDecorProp('desk', 34.0, -56, 0, 3.8);
+    addDecorProp('plant', 70.0, -104, 0, 7.4);
+    addDecorProp('water', 18.0, -140, 0, 7.4);
+    addDecorProp('box', -30.0, -24, 0, 0);
+
+    buildFinishArch(-34, -18, 12, 0);
+}
+
+/**
+ * ============================================================================
+ * 9. 遊戲狀態管理與關卡切換
+ * ============================================================================
+ */
+let currentStageIndex = 0;
+let gameState = 'START';
+let timeLeft = 22.0;
+let elapsedTime = 0;
+let maxSpeedReached = 0;
+let slowMoTimer = 0;
+let screenShake = 0;
+
+const player = {
+    pos: new THREE.Vector3(0, 0, 0),
+    vel: new THREE.Vector3(0, 0, 0),
+    yaw: 0,
+    angVel: 0,
+    tiltRoll: 0,
+    tiltPitch: 0,
+    spinOffset: 0,
+    driftCharge: 0,
+    driftReady: false,
+    smokeTimer: 0,
+    skidTimer: 0,
+    crashVel: new THREE.Vector3(),
+    crashAngVel: new THREE.Vector3()
+};
+
+function renderStageSelector() {
+    stageSelectorEl.innerHTML = '';
+    STAGES.forEach((stg, idx) => {
+        const btn = document.createElement('button');
+        const isSelected = idx === currentStageIndex;
+        btn.className = `py-1.5 rounded-xl font-black text-xs border-2 border-slate-900 transition-all cursor-pointer ${
+            isSelected
+                ? 'bg-amber-400 text-slate-900 shadow-[0_3px_0_#0f172a] -translate-y-0.5'
+                : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+        }`;
+        btn.textContent = `${stg.id}`;
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            selectStage(idx);
+        });
+        stageSelectorEl.appendChild(btn);
+    });
+
+    const cur = STAGES[currentStageIndex];
+    stageTitlePreview.textContent = cur.title;
+    stageSubPreview.textContent = cur.desc;
+    hudStagePill.textContent = cur.shortName;
+}
+
+function selectStage(idx) {
+    currentStageIndex = idx;
+    renderStageSelector();
+    loadCurrentStage();
+}
+
+function clearCourse() {
+    scene.remove(courseGroup);
+    courseGroup = new THREE.Group();
+    scene.add(courseGroup);
+
+    smokeParticles.forEach(p => scene.remove(p.mesh));
+    smokeParticles.length = 0;
+    skidMarks.forEach(s => scene.remove(s.mesh));
+    skidMarks.length = 0;
+
+    wallColliders = [];
+    boostPads = [];
+    speedBumps = [];
+    dynamicProps = [];
+    finishZone = null;
+    finishRibbon = null;
+    trackWaypoints = [];
+}
+
+function resetPlayerState() {
+    player.pos.set(0, 0, 0);
+    player.vel.set(0, 0, 0);
+    player.yaw = 0;
+    player.angVel = 0;
+    player.tiltRoll = 0;
+    player.tiltPitch = 0;
+    player.spinOffset = 0;
+    player.driftCharge = 0;
+    player.driftReady = false;
+
+    playerRoot.position.copy(player.pos);
+    playerRoot.rotation.set(0, 0, 0);
+    chairTiltGroup.rotation.set(0, 0, 0);
+    chairSpinGroup.rotation.set(0, 0, 0);
+}
+
+function loadCurrentStage() {
+    clearCourse();
+    const stg = STAGES[currentStageIndex];
+    stg.build();
+    resetPlayerState();
+    timeLeft = stg.timeLimit;
+    elapsedTime = 0;
+    maxSpeedReached = 0;
+    hudTimeEl.textContent = timeLeft.toFixed(1);
+    hudSpeedEl.textContent = '0';
+}
+
+function startGame() {
+    sound.init();
+    loadCurrentStage();
+    gameState = 'PLAYING';
+    startOverlay.classList.add('hidden');
+    resultOverlay.classList.add('hidden');
+    resultOverlay.classList.remove('flex');
+    hudEl.classList.remove('hidden');
+    hudSensPopover.classList.add('hidden');
+}
+
+function endGame(won, title, subtitle) {
+    gameState = 'RESULT';
+    sound.setSpray(false);
+    vjEl.classList.add('hidden');
+    hudEl.classList.add('hidden');
+    hudSensPopover.classList.add('hidden');
+    speedLinesEl.style.opacity = '0';
+    cornerRadarEl.style.opacity = '0';
+
+    resultEmoji.textContent = won ? '🏆' : '💥';
+    resultTitle.textContent = title;
+    resultSubtitle.textContent = subtitle;
+    resultTime.textContent = `${elapsedTime.toFixed(2)}s`;
+    resultMaxSpeed.textContent = `${Math.round(maxSpeedReached * 3.6)} km/h`;
+
+    if (won && currentStageIndex < STAGES.length - 1) {
+        nextStageBtn.classList.remove('hidden');
+    } else {
+        nextStageBtn.classList.add('hidden');
+    }
+
+    resultOverlay.classList.remove('hidden');
+    resultOverlay.classList.add('flex');
+}
+
+/**
+ * ============================================================================
+ * 10. 動態原點虛擬搖桿 + 鍵盤雙模控制系統
+ * ============================================================================
+ */
+const input = {
+    pointerDown: false,
+    originX: 0,
+    originY: 0,
+    currX: 0,
+    currY: 0,
+    steer: 0,
+    keys: {}
+};
+
+function updateJoystickFromPointer(clientX, clientY) {
+    const rect = shell.getBoundingClientRect();
+    input.currX = clientX - rect.left;
+    input.currY = clientY - rect.top;
+
+    const sens = GAME_CONFIG.STEER_SENSITIVITY;
+    const maxR = THREE.MathUtils.clamp(56 / Math.pow(sens, 0.45), 30, 72);
+    const deadzone = GAME_CONFIG.JOYSTICK_DEADZONE;
+    const dx = input.currX - input.originX;
+
+    if (Math.abs(dx) > maxR) {
+        input.originX = input.currX - Math.sign(dx) * maxR;
+    }
+
+    const clampedDx = THREE.MathUtils.clamp(input.currX - input.originX, -maxR, maxR);
+    if (Math.abs(clampedDx) <= deadzone) {
+        input.steer = 0;
+    } else {
+        const norm = (Math.abs(clampedDx) - deadzone) / (maxR - deadzone);
+        const curved = Math.pow(norm, 1.15);
+        input.steer = -Math.sign(clampedDx) * curved;
+    }
+
+    vjBase.style.left = `${input.originX}px`;
+    vjBase.style.top = `${input.originY}px`;
+    vjKnob.style.left = `${input.originX + clampedDx}px`;
+    vjKnob.style.top = `${input.originY}px`;
+}
+
+function tryReleaseDriftBoost() {
+    if (gameState !== 'PLAYING') return;
+    if (player.driftReady) {
+        const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+        player.vel.addScaledVector(forward, GAME_CONFIG.DRIFT_BOOST_IMPULSE);
+        player.driftCharge = 0;
+        player.driftReady = false;
+        screenShake = 0.25;
+        sound.playBoost();
+        triggerHaptic(25);
+        showToast('⚡ DRIFT TURBO!', 'bg-sky-400 text-slate-900');
+
+        const nozzleWorld = new THREE.Vector3();
+        nozzlePoint.getWorldPosition(nozzleWorld);
+        const backDir = forward.clone().negate();
+        for (let i = 0; i < 10; i++) spawnSmoke(nozzleWorld, backDir, true);
+    }
+}
+
+shell.addEventListener('pointerdown', (e) => {
+    if (gameState !== 'PLAYING') return;
+    if (e.target.closest('button') || e.target.closest('input')) return;
+    sound.init();
+    input.pointerDown = true;
+    const rect = shell.getBoundingClientRect();
+    input.originX = e.clientX - rect.left;
+    input.originY = e.clientY - rect.top;
+    input.currX = input.originX;
+    input.currY = input.originY;
+    input.steer = 0;
+
+    vjEl.classList.remove('hidden');
+    vjBase.style.left = `${input.originX}px`;
+    vjBase.style.top = `${input.originY}px`;
+    vjKnob.style.left = `${input.originX}px`;
+    vjKnob.style.top = `${input.originY}px`;
+});
+
+window.addEventListener('pointermove', (e) => {
+    if (!input.pointerDown || gameState !== 'PLAYING') return;
+    updateJoystickFromPointer(e.clientX, e.clientY);
+});
+
+window.addEventListener('pointerup', () => {
+    if (input.pointerDown) {
+        input.pointerDown = false;
+        input.steer = 0;
+        vjEl.classList.add('hidden');
+        tryReleaseDriftBoost();
+    }
+});
+
+window.addEventListener('keydown', (e) => {
+    input.keys[e.code] = true;
+    if (e.code === 'Space' && gameState === 'START') {
+        startGame();
+    }
+});
+
+window.addEventListener('keyup', (e) => {
+    input.keys[e.code] = false;
+    if (e.code === 'Space' || e.code === 'KeyW' || e.code === 'ArrowUp') {
+        tryReleaseDriftBoost();
+    }
+});
+
+startBtn.addEventListener('click', startGame);
+retryBtn.addEventListener('click', startGame);
+nextStageBtn.addEventListener('click', () => {
+    if (currentStageIndex < STAGES.length - 1) {
+        currentStageIndex++;
+        renderStageSelector();
+    }
+    startGame();
+});
+backMenuBtn.addEventListener('click', () => {
+    resultOverlay.classList.add('hidden');
+    resultOverlay.classList.remove('flex');
+    startOverlay.classList.remove('hidden');
+    gameState = 'START';
+    renderStageSelector();
+    loadCurrentStage();
+});
+
+/**
+ * ============================================================================
+ * 11. 物理更新與拐角盲區預判雷達
+ * ============================================================================
+ */
+function updateCornerRadar() {
+    if (gameState !== 'PLAYING' || trackWaypoints.length < 3) {
+        cornerRadarEl.style.opacity = '0';
+        return;
+    }
+
+    const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+    let upcomingTurn = 0;
+
+    for (let i = 1; i < trackWaypoints.length - 1; i++) {
+        const corner = trackWaypoints[i];
+        const nextPt = trackWaypoints[i + 1];
+        const toCorner = corner.clone().sub(player.pos);
+        const dist = toCorner.length();
+
+        if (dist > 4.5 && dist < 26.0) {
+            const dirToCorner = toCorner.clone().normalize();
+            if (forward.dot(dirToCorner) > 0.65) {
+                const segOut = nextPt.clone().sub(corner).normalize();
+                const crossY = forward.x * segOut.z - forward.z * segOut.x;
+                if (Math.abs(crossY) > 0.45) {
+                    upcomingTurn = crossY > 0 ? 1 : -1;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (upcomingTurn !== 0) {
+        cornerRadarEl.style.opacity = '1';
+        if (upcomingTurn > 0) {
+            radarLeftEl.style.opacity = '1';
+            radarLeftEl.style.transform = 'scale(1.04)';
+            radarRightEl.style.opacity = '0';
+        } else {
+            radarRightEl.style.opacity = '1';
+            radarRightEl.style.transform = 'scale(1.04)';
+            radarLeftEl.style.opacity = '0';
+        }
+    } else {
+        cornerRadarEl.style.opacity = '0';
+        radarLeftEl.style.opacity = '0';
+        radarRightEl.style.opacity = '0';
+    }
+}
+
+function updatePhysics(dt) {
+    if (gameState === 'CRASH_SLOWMO') {
+        slowMoTimer -= dt;
+        const slowDt = dt * 0.28;
+        player.pos.addScaledVector(player.crashVel, slowDt);
+        player.crashVel.y -= 18 * slowDt;
+        if (player.pos.y < 0.35) {
+            player.pos.y = 0.35;
+            player.crashVel.y *= -0.45;
+        }
+        playerRoot.position.copy(player.pos);
+        playerRoot.rotation.x += player.crashAngVel.x * slowDt;
+        playerRoot.rotation.y += player.crashAngVel.y * slowDt;
+        playerRoot.rotation.z += player.crashAngVel.z * slowDt;
+
+        if (slowMoTimer <= 0) {
+            endGame(false, '辦公室大車禍！', '高速撞牆連人帶椅飛出去了');
+        }
+        return;
+    }
+
+    if (gameState !== 'PLAYING') return;
+
+    timeLeft -= dt;
+    elapsedTime += dt;
+    if (timeLeft <= 0) {
+        timeLeft = 0;
+        hudTimeEl.textContent = '0.0';
+        sound.playCrash(false);
+        endGame(false, '打卡遲到了！', '超過部門規定時間，考績扣分');
+        return;
+    }
+    hudTimeEl.textContent = timeLeft.toFixed(1);
+
+    const keyThrust = input.keys['Space'] || input.keys['KeyW'] || input.keys['ArrowUp'];
+    const keyLeft = input.keys['KeyA'] || input.keys['ArrowLeft'];
+    const keyRight = input.keys['KeyD'] || input.keys['ArrowRight'];
+
+    const isThrusting = input.pointerDown || keyThrust;
+    let currentSteer = input.steer;
+    if (keyLeft) currentSteer = 1.0;
+    if (keyRight) currentSteer = -1.0;
+
+    if (input.pointerDown && Math.abs(input.currX - input.originX) < GAME_CONFIG.JOYSTICK_DEADZONE * 1.4) {
+        input.originX = THREE.MathUtils.lerp(input.originX, input.currX, dt * GAME_CONFIG.JOYSTICK_RECENTER_SPEED);
+        vjBase.style.left = `${input.originX}px`;
+    }
+
+    const speed = player.vel.length();
+    const speedRatio = speed / GAME_CONFIG.MAX_SPEED;
+
+    const dampFactor = THREE.MathUtils.lerp(1.0, GAME_CONFIG.HIGH_SPEED_STEER_DAMP, Math.min(1, speedRatio));
+    let targetAngVel = currentSteer * GAME_CONFIG.MAX_STEER_RATE * GAME_CONFIG.STEER_SENSITIVITY * dampFactor;
+
+    const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+    const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+
+    if (speed > 2.5) {
+        const velDir = player.vel.clone().normalize();
+        const crossY = forward.x * velDir.z - forward.z * velDir.x;
+        if (Math.abs(currentSteer) < 0.08) {
+            targetAngVel += crossY * GAME_CONFIG.AUTO_ALIGN_STRENGTH;
+        } else if (Math.sign(currentSteer) !== Math.sign(crossY)) {
+            targetAngVel *= GAME_CONFIG.COUNTER_STEER_BOOST;
+        }
+    }
+
+    player.angVel = THREE.MathUtils.lerp(player.angVel, targetAngVel, Math.min(1, dt * 16));
+    player.yaw += player.angVel * dt;
+
+    forward.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+    right.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+
+    let vForward = player.vel.dot(forward);
+    let vLateral = player.vel.dot(right);
+
+    if (isThrusting) {
+        vForward += GAME_CONFIG.THRUST_POWER * dt;
+        sound.setSpray(true, 0.6 + speedRatio * 0.6);
+
+        player.smokeTimer -= dt;
+        if (player.smokeTimer <= 0) {
+            player.smokeTimer = 0.032;
+            const nozzleWorld = new THREE.Vector3();
+            nozzlePoint.getWorldPosition(nozzleWorld);
+            spawnSmoke(nozzleWorld, forward.clone().negate(), player.driftReady);
+        }
+    } else {
+        sound.setSpray(false);
+        vForward *= Math.pow(0.42, dt);
+    }
+
+    // 坡道重力分量：上坡略微增加阻力、下坡獲得額外重力加速俯衝快感
+    const prevSurface = getTrackSurfaceAt(player.pos.x, player.pos.z, player.pos.y);
+    if (Math.abs(prevSurface.slopePitch) > 0.01) {
+        vForward -= Math.sin(prevSurface.slopePitch) * 14.5 * dt;
+    }
+
+    vLateral *= Math.exp(-GAME_CONFIG.LATERAL_GRIP * dt);
+
+    player.vel.copy(forward).multiplyScalar(vForward).addScaledVector(right, vLateral);
+    if (player.vel.length() > GAME_CONFIG.MAX_SPEED * 1.25) {
+        player.vel.setLength(GAME_CONFIG.MAX_SPEED * 1.25);
+    }
+
+    const isDrifting = Math.abs(vLateral) > 3.2 && speed > 6.5;
+    if (isDrifting) {
+        player.driftCharge = Math.min(GAME_CONFIG.DRIFT_CHARGE_TIME, player.driftCharge + dt);
+        if (player.driftCharge >= GAME_CONFIG.DRIFT_CHARGE_TIME && !player.driftReady) {
+            player.driftReady = true;
+            triggerHaptic(18);
+        }
+
+        driftBadge.style.opacity = '1';
+        driftBadge.style.transform = 'scale(1)';
+        const pct = (player.driftCharge / GAME_CONFIG.DRIFT_CHARGE_TIME) * 100;
+        driftChargeBar.style.width = `${pct}%`;
+        driftBadgeText.textContent = player.driftReady ? '⚡ READY! 放開加速' : '🔥 DRIFT!';
+
+        player.skidTimer -= dt;
+        if (player.skidTimer <= 0) {
+            player.skidTimer = 0.045;
+            spawnSkidMark(player.pos.x - right.x * 0.32, player.pos.z - right.z * 0.32, player.yaw, player.driftReady);
+            spawnSkidMark(player.pos.x + right.x * 0.32, player.pos.z + right.z * 0.32, player.yaw, player.driftReady);
+        }
+    } else {
+        if (!player.driftReady) {
+            player.driftCharge = Math.max(0, player.driftCharge - dt * 1.5);
+        }
+        driftBadge.style.opacity = player.driftReady ? '1' : '0';
+        driftBadge.style.transform = player.driftReady ? 'scale(1)' : 'scale(0.9)';
+        if (player.driftReady) {
+            driftBadgeText.textContent = '⚡ READY! 放開加速';
+            driftChargeBar.style.width = '100%';
+        }
+    }
+
+    player.pos.addScaledVector(player.vel, dt);
+
+    // 貼合多層樓與斜坡高度
+    const currSurface = getTrackSurfaceAt(player.pos.x, player.pos.z, player.pos.y);
+    player.pos.y = THREE.MathUtils.lerp(player.pos.y, currSurface.y, Math.min(1, dt * 28));
+
+    const r = GAME_CONFIG.PLAYER_RADIUS;
+    for (const box of wallColliders) {
+        // 僅檢測與玩家目前所在高度層重疊的隔間牆，讓二樓天橋不會撞到一樓的牆壁
+        if (Math.abs(box.y - player.pos.y) > 1.5) continue;
+
+        const closestX = THREE.MathUtils.clamp(player.pos.x, box.minX, box.maxX);
+        const closestZ = THREE.MathUtils.clamp(player.pos.z, box.minZ, box.maxZ);
+        const dx = player.pos.x - closestX;
+        const dz = player.pos.z - closestZ;
+        const distSq = dx * dx + dz * dz;
+
+        if (distSq < r * r) {
+            const dist = Math.sqrt(distSq) || 0.001;
+            const nx = dx / dist;
+            const nz = dz / dist;
+            const overlap = r - dist;
+
+            player.pos.x += nx * overlap;
+            player.pos.z += nz * overlap;
+
+            const vn = player.vel.x * nx + player.vel.z * nz;
+            if (vn < 0) {
+                const impactSpeed = -vn;
+                if (impactSpeed >= GAME_CONFIG.CRASH_SPEED_THRESHOLD) {
+                    gameState = 'CRASH_SLOWMO';
+                    slowMoTimer = 0.55;
+                    screenShake = 0.6;
+                    sound.setSpray(false);
+                    sound.playCrash(true);
+                    triggerHaptic(80);
+                    player.crashVel.set(nx * 7 + player.vel.x * 0.25, 9.5, nz * 7 + player.vel.z * 0.25);
+                    player.crashAngVel.set(8.5, 11.0, -7.5);
+                    return;
+                } else {
+                    sound.playCrash(false);
+                    triggerHaptic(12);
+                    screenShake = Math.max(screenShake, 0.14);
+                    const tx = -nz;
+                    const tz = nx;
+                    const vt = (player.vel.x * tx + player.vel.z * tz) * GAME_CONFIG.WALL_SLIDE_ASSIST;
+                    const bounce = impactSpeed * 0.35;
+                    player.vel.x = tx * vt + nx * bounce;
+                    player.vel.z = tz * vt + nz * bounce;
+                }
+            }
+        }
+    }
+
+    for (const pad of boostPads) {
+        if (Math.abs((pad.y || 0) - player.pos.y) > 1.5) continue;
+        const dx = player.pos.x - pad.x;
+        const dz = player.pos.z - pad.z;
+        if (dx * dx + dz * dz < pad.radius * pad.radius) {
+            if (player.vel.length() < GAME_CONFIG.MAX_SPEED * 1.2) {
+                player.vel.addScaledVector(forward, 18.0 * dt * GAME_CONFIG.BOOST_PAD_MULTIPLIER);
+                sound.playBoost();
+                triggerHaptic(15);
+            }
+        }
+    }
+
+    for (const bump of speedBumps) {
+        if (Math.abs((bump.y || 0) - player.pos.y) > 1.5) continue;
+        const dx = player.pos.x - bump.x;
+        const dz = player.pos.z - bump.z;
+        if (dx * dx + dz * dz < bump.radius * bump.radius) {
+            player.vel.multiplyScalar(Math.pow(GAME_CONFIG.SPEED_BUMP_MULTIPLIER, dt * 3.5));
+            player.tiltPitch = 0.16;
+        }
+    }
+
+    for (const prop of dynamicProps) {
+        if (!prop.knocked) {
+            if (Math.abs((prop.groundY || 0) - player.pos.y) > 1.5) continue;
+            const dx = prop.mesh.position.x - player.pos.x;
+            const dz = prop.mesh.position.z - player.pos.z;
+            const minDist = r + prop.radius;
+            if (dx * dx + dz * dz < minDist * minDist) {
+                prop.knocked = true;
+                const pushDir = new THREE.Vector3(dx, 0, dz).normalize();
+                prop.vel.set(pushDir.x * (8 + speed * 0.5), 5.5 + Math.random() * 3, pushDir.z * (8 + speed * 0.5));
+                prop.angVel.set((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12);
+                player.vel.multiplyScalar(0.92);
+                sound.playCrash(false);
+                triggerHaptic(18);
+                showToast('💥 撞飛雜物！', 'bg-rose-400 text-white');
+            }
+        } else {
+            prop.mesh.position.addScaledVector(prop.vel, dt);
+            prop.vel.y -= 18 * dt;
+            const floorY = (prop.groundY || 0) + 0.2;
+            if (prop.mesh.position.y < floorY) {
+                prop.mesh.position.y = floorY;
+                prop.vel.y *= -0.4;
+                prop.vel.x *= 0.85;
+                prop.vel.z *= 0.85;
+            }
+            prop.mesh.rotation.x += prop.angVel.x * dt;
+            prop.mesh.rotation.y += prop.angVel.y * dt;
+            prop.mesh.rotation.z += prop.angVel.z * dt;
+        }
+    }
+
+    if (finishZone &&
+        Math.abs((finishZone.y || 0) - player.pos.y) < 1.8 &&
+        player.pos.x >= finishZone.minX && player.pos.x <= finishZone.maxX &&
+        player.pos.z >= finishZone.minZ && player.pos.z <= finishZone.maxZ) {
+        sound.playWin();
+        triggerHaptic(45);
+        endGame(true, '準時打卡成功！', `剩餘 ${timeLeft.toFixed(2)} 秒安全抵達`);
+        return;
+    }
+
+    const targetRoll = THREE.MathUtils.clamp(-vLateral * 0.048 - player.angVel * 0.06, -0.38, 0.38);
+    const targetPitch = (isThrusting ? -0.14 : 0.04) + currSurface.slopePitch * 0.85;
+    player.tiltRoll = THREE.MathUtils.lerp(player.tiltRoll, targetRoll, Math.min(1, dt * 12));
+    player.tiltPitch = THREE.MathUtils.lerp(player.tiltPitch, targetPitch, Math.min(1, dt * 10));
+    player.spinOffset = THREE.MathUtils.lerp(player.spinOffset, vLateral * 0.045, Math.min(1, dt * 8));
+
+    playerRoot.position.copy(player.pos);
+    playerRoot.rotation.set(0, player.yaw, 0);
+    chairTiltGroup.rotation.set(player.tiltPitch, 0, player.tiltRoll);
+    chairSpinGroup.rotation.y = player.spinOffset;
+
+    guideGroup.visible = speed > 1.2 || Math.abs(currentSteer) > 0.05;
+    if (guideGroup.visible) {
+        for (let i = 0; i < guideDots.length; i++) {
+            const t = (i + 1) / guideDots.length;
+            const predYaw = player.yaw + targetAngVel * t * 0.55;
+            const dist = 1.4 + t * 3.8;
+            const px = player.pos.x - Math.sin(predYaw) * dist;
+            const pz = player.pos.z - Math.cos(predYaw) * dist;
+            const dotSurf = getTrackSurfaceAt(px, pz, player.pos.y);
+            guideDots[i].position.set(px, dotSurf.y + 0.04, pz);
+            guideDots[i].rotation.y = predYaw;
+        }
+    }
+
+    const kmh = Math.round(speed * 3.6);
+    if (speed > maxSpeedReached) maxSpeedReached = speed;
+    hudSpeedEl.textContent = kmh;
+    speedLinesEl.style.opacity = speedRatio > 0.72 ? String((speedRatio - 0.72) * 2.5) : '0';
+
+    updateCornerRadar();
+}
+
+/**
+ * ============================================================================
+ * 12. 粒子、鏡頭彈性跟隨與主渲染迴圈
+ * ============================================================================
+ */
+const camLookTarget = new THREE.Vector3();
+const camDesiredPos = new THREE.Vector3();
+
+function updateParticlesAndCamera(dt) {
+    for (let i = smokeParticles.length - 1; i >= 0; i--) {
+        const p = smokeParticles[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+            scene.remove(p.mesh);
+            smokeParticles.splice(i, 1);
+            continue;
+        }
+        p.mesh.position.addScaledVector(p.vel, dt);
+        p.mesh.scale.addScalar(dt * 2.4);
+        p.mesh.material.opacity = (p.life / p.maxLife) * 0.8;
+    }
+
+    for (let i = skidMarks.length - 1; i >= 0; i--) {
+        const s = skidMarks[i];
+        s.life -= dt;
+        if (s.life <= 0) {
+            scene.remove(s.mesh);
+            skidMarks.splice(i, 1);
+            continue;
+        }
+        s.mesh.material.opacity = (s.life / s.maxLife) * 0.35;
+    }
+
+    if (finishRibbon) {
+        const baseY = (finishZone ? finishZone.y : 0) + 3.85;
+        finishRibbon.position.y = baseY + Math.sin(performance.now() * 0.006) * 0.12;
+    }
+
+    const speed = player.vel.length();
+    const speedRatio = Math.min(1, speed / GAME_CONFIG.MAX_SPEED);
+    const targetFov = 56 + speedRatio * 14;
+    camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 6));
+    camera.updateProjectionMatrix();
+
+    const backX = Math.sin(player.yaw);
+    const backZ = Math.cos(player.yaw);
+    const camDist = 8.4 + speedRatio * 1.6;
+    const camHeight = 6.8 + speedRatio * 0.8;
+
+    camDesiredPos.set(
+        player.pos.x + backX * camDist,
+        player.pos.y + camHeight,
+        player.pos.z + backZ * camDist
+    );
+
+    if (screenShake > 0) {
+        camDesiredPos.x += (Math.random() - 0.5) * screenShake;
+        camDesiredPos.y += (Math.random() - 0.5) * screenShake;
+        screenShake = Math.max(0, screenShake - dt * 2.5);
+    }
+
+    camera.position.lerp(camDesiredPos, Math.min(1, dt * 8.5));
+
+    const lookAhead = 3.5 + speedRatio * 2.2;
+    camLookTarget.set(
+        player.pos.x - backX * lookAhead,
+        player.pos.y + 0.9,
+        player.pos.z - backZ * lookAhead
+    );
+    camera.lookAt(camLookTarget);
+
+    dirLight.position.set(player.pos.x + 18, 36, player.pos.z + 22);
+    dirLight.target.position.copy(player.pos);
+}
+
+window.addEventListener('resize', () => {
+    const w = shell.clientWidth;
+    const h = shell.clientHeight;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+});
+
+let lastTime = performance.now();
+function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+
+    if (gameState === 'START') {
+        player.yaw = Math.sin(now * 0.0012) * 0.25;
+        playerRoot.rotation.y = player.yaw;
+    }
+
+    updatePhysics(dt);
+    updateParticlesAndCamera(dt);
+    renderer.render(scene, camera);
+}
+
+window.onload = function () {
+    renderStageSelector();
+    loadCurrentStage();
+    lastTime = performance.now();
+    animate(lastTime);
+};
+</script>
+</body>
+</html>
